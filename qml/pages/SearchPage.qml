@@ -1,5 +1,6 @@
 import QtQuick 2.12
 import Lomiri.Components 1.3
+import "../components"
 
 Page {
     id: page
@@ -10,14 +11,7 @@ Page {
 
     header: PageHeader {
         id: header
-        title: "YouTouch"
-        trailingActionBar.actions: [
-            Action {
-                iconName: "settings"
-                text: "Settings"
-                onTriggered: page.stack.push(Qt.resolvedUrl("SettingsPage.qml"), {py: page.py})
-            }
-        ]
+        title: "Search"
     }
 
     ListModel {
@@ -32,7 +26,7 @@ Page {
         page.busy = true;
         page.errorText = "";
         results.clear();
-        py.call("backend.search", [trimmed], function(reply) {
+        page.py.call("backend.search", [trimmed], function(reply) {
             page.busy = false;
             if (reply.error) {
                 page.errorText = reply.error;
@@ -43,6 +37,8 @@ Page {
             }
         });
     }
+
+    Component.onCompleted: searchField.forceActiveFocus()
 
     TextField {
         id: searchField
@@ -57,7 +53,7 @@ Page {
         onAccepted: page.runSearch(text)
     }
 
-    ListView {
+    VideoListView {
         anchors {
             top: searchField.bottom
             topMargin: units.gu(1)
@@ -65,33 +61,9 @@ Page {
             right: parent.right
             bottom: parent.bottom
         }
-        clip: true
+        py: page.py
+        stack: page.stack
         model: results
-        delegate: ListItem {
-            height: layout.height + (divider.visible ? divider.height : 0)
-            onClicked: page.stack.push(Qt.resolvedUrl("PlayerPage.qml"), {
-                py: page.py,
-                videoId: model.videoId,
-                videoTitle: model.title
-            })
-
-            ListItemLayout {
-                id: layout
-                title.text: model.title
-                title.maximumLineCount: 2
-                subtitle.text: model.channel
-                summary.text: model.duration
-
-                Image {
-                    SlotsLayout.position: SlotsLayout.Leading
-                    width: units.gu(14)
-                    height: units.gu(8)
-                    source: model.thumbnail
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                }
-            }
-        }
     }
 
     ActivityIndicator {

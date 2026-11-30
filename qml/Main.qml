@@ -26,7 +26,7 @@ MainView {
                         }
                     });
                 });
-                stack.push(Qt.resolvedUrl("pages/SearchPage.qml"), {py: py, stack: stack});
+                stack.push(Qt.resolvedUrl("pages/HomePage.qml"), {py: py, stack: stack});
             });
         }
         onError: console.log("Python error: " + traceback)
