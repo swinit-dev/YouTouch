@@ -1,11 +1,11 @@
 {
     "name": "yt.swinit-dev",
     "title": "YouTouch",
-    "description": "Native YouTube client for Lomiri",
+    "description": "The native YouTube app for Ubuntu Touch",
     "version": "0.1.0",
     "architecture": "@CLICK_ARCH@",
     "framework": "ubuntu-sdk-20.04",
-    "maintainer": "samuelwahbe <samuelwahbe@users.noreply.github.com>",
+    "maintainer": "swinit <swinit.dev@gmail.com>",
     "hooks": {
         "youtouch": {
             "apparmor": "yt.swinit-dev.apparmor",

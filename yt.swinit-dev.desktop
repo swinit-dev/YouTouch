@@ -6,3 +6,6 @@ Icon=assets/logo.svg
 Terminal=false
 Type=Application
 X-Lomiri-Touch=true
+X-Lomiri-Splash-Show-Header=false
+X-Lomiri-Splash-Image=assets/play.svg
+X-Lomiri-Splash-Color=#FF0000
