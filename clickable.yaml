@@ -1,0 +1,7 @@
+clickable_minimum_required: 8.0.0
+builder: cmake
+kill: qmlscene
+install_lib:
+  - /usr/lib/${ARCH_TRIPLET}/qt5/qml/io/thp/pyotherside
+dependencies_target:
+  - qml-module-io-thp-pyotherside

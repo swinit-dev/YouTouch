@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=YouTouch
+Comment=The native YouTube app for Ubuntu Touch
+Exec=qmlscene %u qml/Main.qml
+Icon=assets/logo.svg
+Terminal=false
+Type=Application
+X-Lomiri-Touch=true
