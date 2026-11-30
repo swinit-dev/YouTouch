@@ -4,82 +4,129 @@ import Lomiri.Components 1.3
 Page {
     id: page
     property var py
-    property string engineVersion: ""
+    property string ytdlpVersion: ""
+    property string quickjsVersion: ""
     property string engineError: ""
-    property string statusText: ""
-    property bool working: false
+    property string ytdlpStatus: ""
+    property string quickjsStatus: ""
+    property bool ytdlpWorking: false
+    property bool quickjsWorking: false
 
     header: PageHeader {
         id: header
         title: "Settings"
     }
 
-    Component.onCompleted: page.py.call("backend.engine_info", [], function(info) {
-        page.engineVersion = info.version;
+    Component.onCompleted: page.py.call("backend.components_info", [], function(info) {
+        page.ytdlpVersion = info.ytdlp;
+        page.quickjsVersion = info.quickjs;
         page.engineError = info.error;
     })
 
-    function updateEngine() {
-        page.working = true;
-        page.statusText = "Checking for updates...";
-        page.py.call("backend.update_engine", [], function(reply) {
-            page.working = false;
+    function upgrade(method, workingProperty, statusProperty, versionProperty, name) {
+        page[workingProperty] = true;
+        page[statusProperty] = "Checking for updates...";
+        page.py.call(method, [], function(reply) {
+            page[workingProperty] = false;
             if (reply.status === "updated") {
-                page.engineVersion = reply.version;
-                page.engineError = "";
-                page.statusText = "Updated to " + reply.version;
+                page[versionProperty] = reply.version;
+                page[statusProperty] = name + " updated to " + reply.version;
+                if (name === "yt-dlp") {
+                    page.engineError = "";
+                }
             } else if (reply.status === "up_to_date") {
-                page.statusText = "Already up to date";
+                page[statusProperty] = name + " is already up to date";
             } else {
-                page.statusText = reply.message;
+                page[statusProperty] = reply.message;
             }
         });
     }
 
-    Column {
+    Flickable {
         anchors {
             top: header.bottom
             left: parent.left
             right: parent.right
-            margins: units.gu(2)
+            bottom: parent.bottom
         }
-        spacing: units.gu(2)
+        contentHeight: column.height + units.gu(4)
+        clip: true
 
-        Label {
-            text: "yt-dlp engine"
-            textSize: Label.Large
-        }
+        Column {
+            id: column
+            anchors {
+                top: parent.top
+                left: parent.left
+                right: parent.right
+                margins: units.gu(2)
+            }
+            spacing: units.gu(2)
 
-        Label {
-            width: parent.width
-            text: page.engineVersion !== "" ? "Installed version: " + page.engineVersion : "Engine not available"
-            wrapMode: Text.WordWrap
-        }
+            Label {
+                text: "yt-dlp"
+                textSize: Label.Large
+            }
 
-        Label {
-            width: parent.width
-            visible: page.engineError !== ""
-            text: "Last load error: " + page.engineError
-            wrapMode: Text.WordWrap
-            color: theme.palette.normal.negative
-        }
+            Label {
+                width: parent.width
+                text: page.ytdlpVersion !== "" ? "Installed version: " + page.ytdlpVersion : "Not installed"
+                wrapMode: Text.WordWrap
+            }
 
-        Button {
-            text: "Update yt-dlp"
-            color: theme.palette.normal.positive
-            enabled: !page.working
-            onClicked: page.updateEngine()
-        }
+            Label {
+                width: parent.width
+                visible: page.engineError !== ""
+                text: "Last load error: " + page.engineError
+                wrapMode: Text.WordWrap
+                color: theme.palette.normal.negative
+            }
 
-        ActivityIndicator {
-            running: page.working
-        }
+            Button {
+                text: "Upgrade yt-dlp"
+                color: theme.palette.normal.positive
+                enabled: !page.ytdlpWorking && !page.quickjsWorking
+                onClicked: page.upgrade("backend.update_engine", "ytdlpWorking", "ytdlpStatus", "ytdlpVersion", "yt-dlp")
+            }
 
-        Label {
-            width: parent.width
-            visible: page.statusText !== ""
-            text: page.statusText
-            wrapMode: Text.WordWrap
+            ActivityIndicator {
+                running: page.ytdlpWorking
+            }
+
+            Label {
+                width: parent.width
+                visible: page.ytdlpStatus !== ""
+                text: page.ytdlpStatus
+                wrapMode: Text.WordWrap
+            }
+
+            Label {
+                text: "QuickJS-NG"
+                textSize: Label.Large
+            }
+
+            Label {
+                width: parent.width
+                text: page.quickjsVersion !== "" ? "Installed version: " + page.quickjsVersion : "Not installed"
+                wrapMode: Text.WordWrap
+            }
+
+            Button {
+                text: "Upgrade QuickJS-NG"
+                color: theme.palette.normal.positive
+                enabled: !page.ytdlpWorking && !page.quickjsWorking
+                onClicked: page.upgrade("backend.update_quickjs", "quickjsWorking", "quickjsStatus", "quickjsVersion", "QuickJS-NG")
+            }
+
+            ActivityIndicator {
+                running: page.quickjsWorking
+            }
+
+            Label {
+                width: parent.width
+                visible: page.quickjsStatus !== ""
+                text: page.quickjsStatus
+                wrapMode: Text.WordWrap
+            }
         }
     }
 }

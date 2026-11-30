@@ -4,7 +4,9 @@ import os
 import platform
 import re
 import shutil
+import subprocess
 import sys
+import tarfile
 import time
 import urllib.error
 import urllib.request
@@ -24,6 +26,18 @@ STREAM_FORMAT = (
     "/best"
 )
 VERSION_PATTERN = re.compile(r"__version__\s*=\s*['\"]([^'\"]+)['\"]")
+
+QUICKJS_RELEASE_API = "https://api.github.com/repos/quickjs-ng/quickjs/releases/latest"
+ARCH_TOKENS = {
+    "aarch64": ("aarch64", "arm64"),
+    "arm64": ("aarch64", "arm64"),
+    "x86_64": ("x86_64", "amd64", "x64"),
+    "amd64": ("x86_64", "amd64", "x64"),
+}
+SKIPPED_ASSET_MARKERS = (
+    "qjsc", "wasm", "windows", "darwin", "macos", "android",
+    ".sha", ".sig", ".asc", ".txt", ".json",
+)
 
 _here = os.path.dirname(os.path.abspath(__file__))
 _bundled = os.path.join(_here, "vendor", "yt-dlp")
@@ -147,13 +161,7 @@ def _probe(url, headers):
 
 
 def _js_runtime_path():
-    path = os.path.join(_here, "vendor", "qjs-%s" % platform.machine())
-    if not os.path.isfile(path):
-        return ""
-    if not os.access(path, os.X_OK):
-        _log("js runtime found but not executable: %s" % path)
-        return ""
-    return path
+    return _quickjs_path() if _quickjs_ready() else ""
 
 
 def _opts(extra=None):
@@ -310,3 +318,147 @@ def update_engine():
 def _ytdlp_reset():
     global _ytdlp
     _ytdlp = None
+
+
+def _fetch_json(url):
+    request = urllib.request.Request(
+        url, headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"}
+    )
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return json.load(response)
+
+
+def _download(url, destination):
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=90) as response, open(destination, "wb") as out:
+        shutil.copyfileobj(response, out)
+
+
+def _quickjs_dir():
+    return os.path.join(_engine_dir, "quickjs")
+
+
+def _quickjs_path():
+    return os.path.join(_quickjs_dir(), "qjs")
+
+
+def _quickjs_ready():
+    path = _quickjs_path()
+    return os.path.isfile(path) and os.access(path, os.X_OK)
+
+
+def _quickjs_version():
+    try:
+        with open(os.path.join(_quickjs_dir(), "version"), encoding="utf-8") as handle:
+            return handle.read().strip()
+    except OSError:
+        return ""
+
+
+def _quickjs_asset(assets):
+    tokens = ARCH_TOKENS.get(platform.machine(), ())
+    matches = []
+    for asset in assets:
+        name = asset.get("name", "").lower()
+        if "linux" not in name or not any(token in name for token in tokens):
+            continue
+        if any(marker in name for marker in SKIPPED_ASSET_MARKERS):
+            continue
+        matches.append((0 if name.startswith("qjs") else 1, len(name), asset))
+    if not matches:
+        return None
+    return min(matches, key=lambda entry: (entry[0], entry[1]))[2]
+
+
+def _extract_quickjs(archive, destination, asset_name):
+    lower = asset_name.lower()
+    if lower.endswith(".zip"):
+        with zipfile.ZipFile(archive) as bundle:
+            member = next((n for n in bundle.namelist() if os.path.basename(n) == "qjs"), None)
+            if member is None:
+                raise ValueError("The downloaded archive has no qjs binary")
+            with bundle.open(member) as source, open(destination, "wb") as out:
+                shutil.copyfileobj(source, out)
+    elif lower.endswith((".tar.gz", ".tgz")):
+        with tarfile.open(archive) as bundle:
+            member = next((m for m in bundle.getmembers() if os.path.basename(m.name) == "qjs"), None)
+            if member is None:
+                raise ValueError("The downloaded archive has no qjs binary")
+            with bundle.extractfile(member) as source, open(destination, "wb") as out:
+                shutil.copyfileobj(source, out)
+    else:
+        shutil.copyfile(archive, destination)
+
+
+def _check_quickjs(path):
+    try:
+        result = subprocess.run(
+            [path, "-e", "console.log(1+1)"], capture_output=True, text=True, timeout=15
+        )
+    except Exception as exc:
+        raise ValueError("QuickJS-NG was downloaded but cannot be executed here: %s" % exc)
+    if result.returncode != 0 or result.stdout.strip() != "2":
+        raise ValueError("QuickJS-NG failed its self-test (exit code %d)" % result.returncode)
+
+
+def update_quickjs():
+    try:
+        release = _fetch_json(QUICKJS_RELEASE_API)
+    except Exception as exc:
+        return {"status": "error", "message": "Could not check for updates: %s" % exc}
+    latest = release.get("tag_name", "")
+    installed = _quickjs_version() if _quickjs_ready() else ""
+    if installed and installed == latest:
+        return {"status": "up_to_date", "version": installed}
+    asset = _quickjs_asset(release.get("assets", []))
+    if asset is None:
+        return {
+            "status": "error",
+            "message": "No QuickJS-NG build found for this device (%s)" % platform.machine(),
+        }
+    os.makedirs(_quickjs_dir(), exist_ok=True)
+    archive = os.path.join(_quickjs_dir(), "download.tmp")
+    candidate = os.path.join(_quickjs_dir(), "qjs.new")
+    try:
+        _download(asset["browser_download_url"], archive)
+        _extract_quickjs(archive, candidate, asset["name"])
+        os.chmod(candidate, 0o755)
+        _check_quickjs(candidate)
+        os.replace(candidate, _quickjs_path())
+        with open(os.path.join(_quickjs_dir(), "version"), "w", encoding="utf-8") as handle:
+            handle.write(latest)
+    except Exception as exc:
+        if os.path.exists(candidate):
+            os.remove(candidate)
+        _log("quickjs update failed: %s" % exc)
+        return {"status": "error", "message": str(exc)}
+    finally:
+        if os.path.exists(archive):
+            os.remove(archive)
+    _log("quickjs installed: %s (%s)" % (latest, asset["name"]))
+    return {"status": "updated", "version": latest}
+
+
+def components_info():
+    ytdlp = engine_version()
+    quickjs = _quickjs_version() if _quickjs_ready() else ""
+    missing = []
+    if not ytdlp:
+        missing.append("yt-dlp")
+    if not quickjs:
+        missing.append("QuickJS-NG")
+    return {"ytdlp": ytdlp, "quickjs": quickjs, "missing": missing, "error": _load_error}
+
+
+def install_missing():
+    missing = components_info()["missing"]
+    problems = []
+    if "yt-dlp" in missing:
+        reply = update_engine()
+        if reply["status"] == "error":
+            problems.append("yt-dlp: %s" % reply["message"])
+    if "QuickJS-NG" in missing:
+        reply = update_quickjs()
+        if reply["status"] == "error":
+            problems.append("QuickJS-NG: %s" % reply["message"])
+    return {"ok": not problems, "message": " | ".join(problems)}
