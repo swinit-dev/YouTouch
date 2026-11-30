@@ -10,6 +10,8 @@
 
 ---
 
+[![OpenStore](https://open-store.io/badges/en_US.svg)](https://open-store.io/app/yt.swinit-dev/)
+
 - App ID: `yt.swinit-dev`
 - Version: `0.1.0`
 - Framework: `ubuntu-sdk-20.04`
