@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.swinit.yt</id>
+  <name>YouTouch</name>
+  <summary>The native YouTube app for Ubuntu Touch</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <developer id="dev.swinit">
+    <name>swinit</name>
+  </developer>
+  <description>
+    <p>A native YouTube client for Ubuntu Touch. Discover and watch content with a clean, native Lomiri interface.</p>
+  </description>
+  <url type="homepage">https://github.com/swinit-dev/YouTouch</url>
+  <launchable type="desktop-id">yt.swinit-dev.desktop</launchable>
+  <provides>
+    <id>yt.swinit-dev</id>
+  </provides>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Music category</caption>
+      <image>https://raw.githubusercontent.com/swinit-dev/YouTouch/main/assets/screenshots/music.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Technology category</caption>
+      <image>https://raw.githubusercontent.com/swinit-dev/YouTouch/main/assets/screenshots/technology.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1" />
+</component>
