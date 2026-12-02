@@ -10,7 +10,13 @@
 
 ---
 
-[![OpenStore](https://open-store.io/badges/en_US.svg)](https://open-store.io/app/yt.swinit-dev/)
+<p align="center">
+  <a href="https://open-store.io/app/yt.swinit-dev/">
+    <img src="https://open-store.io/badges/en_US.svg" width="180" alt="Get it on OpenStore">
+  </a>
+</p>
+
+---
 
 > [!WARNING]
 > YouTouch requires Ubuntu Touch 24.04 (Noble)!
