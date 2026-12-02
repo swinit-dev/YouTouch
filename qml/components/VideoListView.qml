@@ -3,23 +3,48 @@ import Lomiri.Components 1.3
 
 ListView {
     id: list
-    property var py
-    property var stack
+    property var app
+    property bool loadingMore: false
+    signal endReached()
     clip: true
+
+    function checkEnd() {
+        if (list.count > 0 && list.contentY + list.height >= list.contentHeight - units.gu(30)) {
+            list.endReached();
+        }
+    }
+
+    onContentYChanged: list.checkEnd()
+    onCountChanged: list.checkEnd()
+
+    footer: Item {
+        width: list.width
+        height: list.loadingMore ? units.gu(7) : 0
+
+        ActivityIndicator {
+            anchors.centerIn: parent
+            running: list.loadingMore
+            visible: list.loadingMore
+        }
+    }
 
     delegate: ListItem {
         height: layout.height + (divider.visible ? divider.height : 0)
-        onClicked: list.stack.push(Qt.resolvedUrl("../pages/PlayerPage.qml"), {
-            py: list.py,
+        onClicked: list.app.openVideo({
             videoId: model.videoId,
-            videoTitle: model.title
+            title: model.title,
+            channel: model.channel,
+            channelId: model.channelId,
+            channelAvatar: model.channelAvatar,
+            thumbnail: model.thumbnail,
+            duration: model.duration
         })
 
         ListItemLayout {
             id: layout
             title.text: model.title
             title.maximumLineCount: 2
-            subtitle.text: model.channel
+            subtitle.text: model.channel + (model.meta !== "" ? " • " + model.meta : "")
             summary.text: model.duration
 
             Image {

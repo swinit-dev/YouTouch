@@ -18,12 +18,20 @@
   </provides>
   <screenshots>
     <screenshot type="default">
-      <caption>Music category</caption>
-      <image>https://raw.githubusercontent.com/swinit-dev/YouTouch/main/assets/screenshots/music.png</image>
+      <caption>For You category</caption>
+      <image>https://raw.githubusercontent.com/swinit-dev/YouTouch/main/assets/screenshots/foryou.png</image>
+    </screenshot>
+    <screenshot type="default">
+      <caption>Channel page</caption>
+      <image>https://raw.githubusercontent.com/swinit-dev/YouTouch/main/assets/screenshots/channel.png</image>
     </screenshot>
     <screenshot>
-      <caption>Technology category</caption>
-      <image>https://raw.githubusercontent.com/swinit-dev/YouTouch/main/assets/screenshots/technology.png</image>
+      <caption>Me page</caption>
+      <image>https://raw.githubusercontent.com/swinit-dev/YouTouch/main/assets/screenshots/me.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Player page</caption>
+      <image>https://raw.githubusercontent.com/swinit-dev/YouTouch/main/assets/screenshots/player.png</image>
     </screenshot>
   </screenshots>
   <content_rating type="oars-1.1" />

@@ -24,14 +24,18 @@
 > Although the package uses the 20.04 SDK framework, it will NOT work on Ubuntu Touch 20.04 (Focal) because yt-dlp requires Python 3.10+ (Focal only includes Python 3.8).
 
 - App ID: `yt.swinit-dev`
-- Version: `0.1.0`
+- Version: `0.2.0`
 - Framework: `ubuntu-sdk-20.04`
 
 ## Features
 
-- Home page with category browsing (Music, Gaming, News, Technology, Sports, Science, Cooking, Podcasts)
-- Fast search, opened from the magnifier icon in the header
-- Video player with a draggable seek bar, double-tap to skip 10 seconds and a fullscreen mode
+- Home page with a "For you" mix and category browsing (Music, Gaming, News, Technology, Sports, Science, Cooking, Podcasts), re-ranked by your local likes and dislikes
+- Fast search for videos and channels, opened from the magnifier icon in the header, with endless scrolling
+- Channel pages with subscribe, and a Subscriptions tab with the latest videos from your channels
+- Video player with a draggable seek bar, double-tap to skip 10 seconds, fullscreen, quality and speed settings, like, dislike and download
+- Offline downloads, listed in the Downloads tab
+- Local account: username, picture and interests, stored only on your device
+- Export, import and reset of your local data from Settings
 - No Google account and no API key required
 - Updatable engine: upgrade yt-dlp and QuickJS-NG from the Settings page, without waiting for an app update
 
@@ -54,12 +58,14 @@ Both components can be upgraded at any time from Settings.
 | --- | --- |
 | yt-dlp | `~/.local/share/yt.swinit-dev/engine/current/` |
 | QuickJS-NG | `~/.local/share/yt.swinit-dev/engine/quickjs/` |
+| Profile, likes, dislikes, subscriptions | `~/.local/share/yt.swinit-dev/user/` |
+| Downloaded videos | `~/.local/share/yt.swinit-dev/user/Downloads/` |
 
 Deleting `~/.local/share/yt.swinit-dev/engine` resets the app to its first-launch state.
 
 ## Privacy
 
-YouTouch has no accounts, no analytics and no telemetry. It talks to these hosts:
+YouTouch has no YouTube accounts, no analytics and no telemetry. The local account, likes, dislikes, subscriptions and downloads never leave your device and are not sent to YouTube. It talks to these hosts:
 
 - `youtube.com`, `googlevideo.com` and `i.ytimg.com` for search, streams and thumbnails
 - `api.github.com` and `github.com` to download and upgrade yt-dlp and QuickJS-NG
@@ -69,7 +75,8 @@ YouTouch has no accounts, no analytics and no telemetry. It talks to these hosts
 
 - YouTube changes its protections often. If a video stops playing, upgrade yt-dlp and QuickJS-NG from Settings first.
 - Some videos may fail to resolve (restricted, region-locked, or affected by YouTube changes).
-- Background audio, channel pages, subscriptions and watch history are not implemented yet.
+- Background audio and watch history are not implemented yet.
+- Available video qualities depend on what YouTube offers without a login; some videos only have one.
 
 ## Building
 
@@ -101,22 +108,18 @@ The app can optionally embed a copy of yt-dlp by placing the official `yt-dlp` z
 ├── yt.swinit-dev.apparmor
 ├── yt.swinit-dev.desktop
 ├── assets/
-│   └── logo.svg
+│   ├── logo.svg
+│   └── icons/
 ├── qml/
 │   ├── Main.qml
 │   ├── components/
-│   │   ├── ControlButton.qml
-│   │   ├── MissingComponentsDialog.qml
-│   │   └── VideoListView.qml
 │   └── pages/
-│       ├── HomePage.qml
-│       ├── PlayerPage.qml
-│       ├── SearchPage.qml
-│       └── SettingsPage.qml
 └── src/
     ├── backend.py
     ├── frontends.py
     ├── innertube.py
+    ├── models.py
+    ├── userdata.py
     └── vendor/
 ```
 
