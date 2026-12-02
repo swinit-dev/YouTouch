@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="500" viewBox="0 0 270.93333 132.29167">
+  <defs>
+    <linearGradient id="g" x1="77.22" y1="20.52" x2="565.38" y2="266.76" gradientUnits="userSpaceOnUse" gradientTransform="matrix(1.0040351 0 0 1.0040351 1.5484685 -.54218153)">
+      <stop offset="0" stop-color="red"/>
+      <stop offset="1"/>
+    </linearGradient>
+  </defs>
+  <rect width="272.17383" height="132.29167" x="-.62024742" fill="url(#g)"/>
+  <g transform="matrix(.52200938 0 0 .52200938 -13.77216 -1.7153856)">
+    <polygon points="216 133 78 52 78 214"/>
+    <polygon points="210 127 72 46 72 208" fill="#fff"/>
+  </g>
+</svg>
