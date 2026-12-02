@@ -12,8 +12,9 @@
 
 [![OpenStore](https://open-store.io/badges/en_US.svg)](https://open-store.io/app/yt.swinit-dev/)
 
-> ![WARNING]
+> [!WARNING]
 > YouTouch requires Ubuntu Touch 24.04 (Noble)!
+>
 > Although the package uses the 20.04 SDK framework, it will NOT work on Ubuntu Touch 20.04 (Focal) because yt-dlp requires Python 3.10+ (Focal only includes Python 3.8).
 
 - App ID: `yt.swinit-dev`
