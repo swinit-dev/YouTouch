@@ -18,14 +18,9 @@
 
 ---
 
-> [!WARNING]
-> YouTouch requires Ubuntu Touch 24.04 (Noble)!
->
-> Although the package uses the 20.04 SDK framework, it will NOT work on Ubuntu Touch 20.04 (Focal) because yt-dlp requires Python 3.10+ (Focal only includes Python 3.8).
-
 - App ID: `yt.swinit-dev`
-- Version: `0.2.0`
-- Framework: `ubuntu-sdk-20.04`
+- Version: `0.2.1`
+- Framework: `ubuntu-touch-24.04-1.x`
 
 ## Features
 
@@ -108,8 +103,9 @@ The app can optionally embed a copy of yt-dlp by placing the official `yt-dlp` z
 ├── yt.swinit-dev.apparmor
 ├── yt.swinit-dev.desktop
 ├── assets/
-│   ├── logo.svg
-│   └── icons/
+│   ├── banner.svg
+│   ├── play.svg
+│   └── logo.svg
 ├── qml/
 │   ├── Main.qml
 │   ├── components/
