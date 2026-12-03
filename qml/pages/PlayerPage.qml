@@ -431,9 +431,10 @@ Page {
 
                     Button {
                         text: page.subscribed ? "Subscribed" : "Subscribe"
-                        iconSource: Qt.resolvedUrl("../../assets/icons/bell.svg")
+                        iconName: "notification"
                         color: page.subscribed ? theme.palette.normal.base : "#e62117"
                         enabled: !!page.video.channelId
+                        Layout.preferredWidth: page.subscribed ? units.gu(15) : units.gu(14)
                         onClicked: page.toggleSubscription()
                     }
                 }
@@ -444,7 +445,7 @@ Page {
                     ActionButton {
                         width: parent.width / 4
                         label: "Like"
-                        iconSource: Qt.resolvedUrl("../../assets/icons/like.svg")
+                        iconName: "thumb-up"
                         active: page.rating === 1
                         onClicked: page.rate(1)
                     }
@@ -452,7 +453,7 @@ Page {
                     ActionButton {
                         width: parent.width / 4
                         label: "Dislike"
-                        iconSource: Qt.resolvedUrl("../../assets/icons/dislike.svg")
+                        iconName: "thumb-down"
                         active: page.rating === -1
                         onClicked: page.rate(-1)
                     }
@@ -460,7 +461,7 @@ Page {
                     ActionButton {
                         width: parent.width / 4
                         label: page.downloaded ? "Saved" : (page.downloadState === "downloading" ? Math.round(page.downloadPercent) + "%" : "Download")
-                        iconSource: Qt.resolvedUrl("../../assets/icons/download.svg")
+                        iconName: "document-save"
                         active: page.downloaded || page.downloadState === "downloading"
                         onClicked: page.startDownload()
                     }

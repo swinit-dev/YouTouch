@@ -2,9 +2,9 @@
     "name": "yt.swinit-dev",
     "title": "YouTouch",
     "description": "The native YouTube app for Ubuntu Touch",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "architecture": "@CLICK_ARCH@",
-    "framework": "ubuntu-sdk-20.04",
+    "framework": "ubuntu-touch-24.04-1.x",
     "maintainer": "swinit <swinit.dev@gmail.com>",
     "hooks": {
         "youtouch": {

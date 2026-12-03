@@ -85,7 +85,7 @@ Page {
                 width: parent.width / 4
                 height: parent.height
                 label: "Subscriptions"
-                iconSource: Qt.resolvedUrl("../../assets/icons/subscriptions.svg")
+                iconName: "contact-group"
                 active: shell.current === 1
                 onClicked: shell.current = 1
             }
@@ -94,7 +94,7 @@ Page {
                 width: parent.width / 4
                 height: parent.height
                 label: "Downloads"
-                iconSource: Qt.resolvedUrl("../../assets/icons/download.svg")
+                iconName: "document-save"
                 active: shell.current === 2
                 onClicked: shell.current = 2
             }

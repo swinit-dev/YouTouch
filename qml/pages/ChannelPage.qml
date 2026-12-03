@@ -126,8 +126,9 @@ Page {
 
                 Button {
                     text: page.subscribed ? "Subscribed" : "Subscribe"
-                    iconSource: Qt.resolvedUrl("../../assets/icons/bell.svg")
+                    iconName: "notification"
                     color: page.subscribed ? theme.palette.normal.base : "#e62117"
+                    width: page.subscribed ? units.gu(15) : units.gu(14)
                     onClicked: page.toggleSubscription()
                 }
             }

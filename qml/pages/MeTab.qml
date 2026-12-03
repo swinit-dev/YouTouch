@@ -61,7 +61,7 @@ Item {
                             SlotsLayout.position: SlotsLayout.Leading
                             width: units.gu(3)
                             height: width
-                            source: Qt.resolvedUrl("../../assets/icons/like.svg")
+                            name: "thumb-up"
                             color: theme.palette.normal.baseText
                         }
 
