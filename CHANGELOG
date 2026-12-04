@@ -1,3 +1,6 @@
+0.3.1 (2026-12-04)
+- Fixed the branch and architecture selected in Settings being reset to Stable and ARM64 when leaving and returning to the page
+
 0.3.0 (2026-12-04)
 New features
 - Support for ARM64, ARMHF and AMD64 (the AMD64 click package runs on Lomiri desktops)

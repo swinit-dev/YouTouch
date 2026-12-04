@@ -16,12 +16,20 @@ Page {
     property bool quickjsWorking: false
     property bool dataBusy: false
     property string pendingImport: ""
-    property var architectures: []
-    property var ytdlpChannels: []
+    readonly property var architectures: [
+        {id: "arm64", label: "ARM64"},
+        {id: "amd64", label: "AMD64"},
+        {id: "armhf", label: "ARMHF"}
+    ]
+    readonly property var ytdlpChannels: [
+        {id: "stable", label: "Stable"},
+        {id: "nightly", label: "Nightly"},
+        {id: "master", label: "Master"}
+    ]
     property var quickjsReleases: [{id: "latest", label: "Latest release"}]
+    property bool releasesReady: false
     property var qualityHeights: [0, 144, 240, 360, 480, 720, 1080]
     property var qualityLabels: ["Auto", "144p", "240p", "360p", "480p", "720p", "1080p"]
-    property string deviceArch: ""
 
     header: PageHeader {
         id: header
@@ -51,7 +59,7 @@ Page {
     }
 
     function selectedArch() {
-        return page.app.quickjsArch !== "" ? page.app.quickjsArch : page.deviceArch;
+        return page.app.effectiveArch;
     }
 
     Component.onCompleted: {
@@ -60,13 +68,13 @@ Page {
             page.quickjsVersion = info.quickjs;
             page.engineError = info.error;
         });
-        page.py.call("backend.upgrade_options", [], function(options) {
-            page.deviceArch = options.deviceArch;
-            page.architectures = options.architectures;
-            page.ytdlpChannels = options.ytdlpChannels;
-        });
         page.py.call("backend.quickjs_releases", [], function(reply) {
-            page.quickjsReleases = reply.releases;
+            var releases = reply.releases;
+            if (page.indexOfId(releases, page.app.quickjsRelease, -1) < 0) {
+                releases = releases.concat([{id: page.app.quickjsRelease, label: page.app.quickjsRelease}]);
+            }
+            page.quickjsReleases = releases;
+            page.releasesReady = true;
         });
     }
 
@@ -351,14 +359,18 @@ Page {
                 }
             }
 
-            OptionSelector {
+            Loader {
                 width: parent.width
-                text: "Version"
-                model: page.labelsOf(page.quickjsReleases)
-                selectedIndex: page.indexOfId(page.quickjsReleases, page.app.quickjsRelease, 0)
-                onSelectedIndexChanged: {
-                    if (page.quickjsReleases[selectedIndex].id !== page.app.quickjsRelease) {
-                        page.app.setSetting("quickjsRelease", page.quickjsReleases[selectedIndex].id);
+                active: page.releasesReady
+
+                sourceComponent: OptionSelector {
+                    text: "Version"
+                    model: page.labelsOf(page.quickjsReleases)
+                    selectedIndex: page.indexOfId(page.quickjsReleases, page.app.quickjsRelease, 0)
+                    onSelectedIndexChanged: {
+                        if (page.quickjsReleases[selectedIndex].id !== page.app.quickjsRelease) {
+                            page.app.setSetting("quickjsRelease", page.quickjsReleases[selectedIndex].id);
+                        }
                     }
                 }
             }

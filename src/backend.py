@@ -841,11 +841,15 @@ def library_state(video_id, channel_id):
 
 
 def settings_get():
-    return appsettings.get()
+    settings = appsettings.get()
+    settings["deviceArch"] = device_arch()
+    return settings
 
 
 def settings_set(key, value):
-    return appsettings.set_value(key, value)
+    settings = appsettings.set_value(key, value)
+    settings["deviceArch"] = device_arch()
+    return settings
 
 
 def open_url(text):

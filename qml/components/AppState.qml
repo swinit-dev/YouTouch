@@ -20,6 +20,8 @@ QtObject {
     property bool autoRepeat: false
     property string ytdlpChannel: "stable"
     property string quickjsArch: ""
+    property string deviceArch: ""
+    readonly property string effectiveArch: app.quickjsArch !== "" ? app.quickjsArch : app.deviceArch
     property string quickjsRelease: "latest"
     property int speedIndex: 2
     property bool speedUnsupported: false
@@ -53,6 +55,7 @@ QtObject {
         app.autoRepeat = settings.autoRepeat;
         app.ytdlpChannel = settings.ytdlpChannel;
         app.quickjsArch = settings.quickjsArch;
+        app.deviceArch = settings.deviceArch;
         app.quickjsRelease = settings.quickjsRelease;
     }
 

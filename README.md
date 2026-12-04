@@ -19,7 +19,7 @@
 ---
 
 - App ID: `yt.swinit-dev`
-- Version: `0.3.0`
+- Version: `0.3.1`
 - Framework: `ubuntu-touch-24.04-1.x`
 
 ## Features

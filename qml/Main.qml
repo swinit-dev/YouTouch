@@ -7,7 +7,7 @@ import "components"
 
 MainView {
     id: root
-    readonly property string appVersion: "0.3.0"
+    readonly property string appVersion: "0.3.1"
     readonly property string appDescription: "The native YouTube app for Ubuntu Touch"
     applicationName: "yt.swinit-dev"
     automaticOrientation: true
