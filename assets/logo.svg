@@ -1,62 +1,21 @@
-<?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<svg
-   width="256"
-   height="256"
-   viewBox="0 0 256 256"
-   version="1.1"
-   id="svg2"
-   sodipodi:docname="logo.svg"
-   xml:space="preserve"
-   inkscape:version="1.4 (e7c3feb100, 2024-10-09)"
-   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
-   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
-   xmlns="http://www.w3.org/2000/svg"
-   xmlns:svg="http://www.w3.org/2000/svg"><defs
-     id="defs1"><linearGradient
-       id="swatch2"
-       inkscape:swatch="solid"><stop
-         style="stop-color:#000000;stop-opacity:0.74772034;"
-         offset="0"
-         id="stop2" /></linearGradient></defs><sodipodi:namedview
-     id="namedview1"
-     pagecolor="#ffffff"
-     bordercolor="#000000"
-     borderopacity="0.25"
-     inkscape:showpageshadow="2"
-     inkscape:pageopacity="0.0"
-     inkscape:pagecheckerboard="0"
-     inkscape:deskcolor="#d1d1d1"
-     inkscape:zoom="2.1484375"
-     inkscape:cx="128"
-     inkscape:cy="121.01818"
-     inkscape:window-width="1302"
-     inkscape:window-height="768"
-     inkscape:window-x="0"
-     inkscape:window-y="0"
-     inkscape:window-maximized="1"
-     inkscape:current-layer="g1" /><rect
-     id="rect1"
-     width="256"
-     height="256"
-     x="0"
-     y="0"
-     fill="#bc0000"
-     style="fill:#e10000;fill-opacity:1" /><path
-     d="M 0,0 H 256 L 0,256 Z"
-     id="path1"
-     fill="#ff0000" /><path
-     d="M 0,256 V 0 L 256,256 Z"
-     id="path3"
-     fill="#890000"
-     style="fill:#c90000;fill-opacity:1" /><g
-     id="g1"
-     transform="matrix(0.64444444,0,0,0.64444444,43.200001,44.222223)"
-     style="stroke-width:0.99931;stroke-dasharray:none"><polygon
-       points="78,52 78,214 216,133 "
-       fill="#000000"
-       id="polygon1"
-       style="stroke-width:0.99931;stroke-dasharray:none;fill:#000000;fill-opacity:0.34954408" /><polygon
-       points="72,46 72,208 210,127 "
-       fill="#ffffff"
-       id="polygon2"
-       style="stroke-width:0.99931;stroke-dasharray:none" /></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <filter id="sombra" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="4"/>
+      <feOffset dx="4" dy="4"/>
+      <feComponentTransfer>
+        <feFuncA type="linear" slope="0.35"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect width="256" height="256" fill="#e10000"/>
+  <path d="M0 0h256L0 256z" fill="#ff0000"/>
+  <path d="M0 256V0l256 256z" fill="#c90000"/>
+
+  <polygon points="89.6,73.9 89.6,178.3 178.5,126.1" fill="#ffffff" filter="url(#sombra)"/>
+</svg>
