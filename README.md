@@ -141,6 +141,9 @@ The app can optionally embed a copy of yt-dlp by placing the official `yt-dlp` z
 │   ├── banner.svg
 │   ├── play.svg
 │   └── logo.svg
+├── scripts/
+│   ├── build.sh
+│   └── git.sh
 ├── qml/
 │   ├── Main.qml
 │   ├── components/
