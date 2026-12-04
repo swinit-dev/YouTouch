@@ -1,21 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-  <defs>
-    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
-      <feGaussianBlur in="SourceAlpha" stdDeviation="4"/>
-      <feOffset dx="4" dy="4"/>
-      <feComponentTransfer>
-        <feFuncA type="linear" slope="0.35"/>
-      </feComponentTransfer>
-      <feMerge>
-        <feMergeNode/>
-        <feMergeNode in="SourceGraphic"/>
-      </feMerge>
-    </filter>
-  </defs>
-
   <rect width="256" height="256" fill="#e10000"/>
   <path d="M0 0h256L0 256z" fill="#ff0000"/>
   <path d="M0 256V0l256 256z" fill="#c90000"/>
 
-  <polygon points="89.6,73.9 89.6,178.3 178.5,126.1" fill="#ffffff" filter="url(#shadow)"/>
+  <polygon points="93.6,77.9 93.6,182.3 182.5,130.1" fill="#000000" opacity="0.35"/>
+  <polygon points="89.6,73.9 89.6,178.3 178.5,126.1" fill="#ffffff"/>
 </svg>
