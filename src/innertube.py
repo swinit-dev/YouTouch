@@ -21,6 +21,9 @@ CHANNEL_VIDEOS_PARAMS = "EgZ2aWRlb3PyBgQKAjoA"
 KEY_PATTERN = re.compile(r'"INNERTUBE_API_KEY":"([^"]+)"')
 VERSION_PATTERN = re.compile(r'"INNERTUBE_CLIENT_VERSION":"([^"]+)"')
 SUBSCRIBERS_PATTERN = re.compile(r"[\d.,]+\s?[KMB]?\s+subscribers?", re.IGNORECASE)
+DURATION_PATTERN = re.compile(r"^\d{1,2}(:\d{2}){1,2}$")
+CHANNEL_PAGE_PATTERN = re.compile(r"channel/(UC[0-9A-Za-z_-]{22})")
+OEMBED_URL = "https://www.youtube.com/oembed?format=json&url=%s"
 ATOM = "{http://www.w3.org/2005/Atom}"
 YOUTUBE = "{http://www.youtube.com/xml/schemas/2015}"
 MEDIA = "{http://search.yahoo.com/mrss/}"
@@ -118,17 +121,45 @@ def _absolute(url):
     return "https:" + url if url.startswith("//") else url
 
 
+def _first_token(node):
+    if isinstance(node, dict):
+        command = node.get("continuationCommand")
+        if isinstance(command, dict) and command.get("token"):
+            return command["token"]
+        children = node.values()
+    elif isinstance(node, list):
+        children = node
+    else:
+        return ""
+    for child in children:
+        token = _first_token(child)
+        if token:
+            return token
+    return ""
+
+
 def _collect(node, found=None):
     if found is None:
-        found = {"videos": [], "channels": [], "token": ""}
+        found = {"videos": [], "channels": [], "token": "", "fallback": ""}
     if isinstance(node, dict):
         for key, value in node.items():
             if key in ("videoRenderer", "gridVideoRenderer") and isinstance(value, dict) and value.get("videoId"):
                 found["videos"].append(value)
+            elif (
+                key == "lockupViewModel"
+                and isinstance(value, dict)
+                and value.get("contentType") == "LOCKUP_CONTENT_TYPE_VIDEO"
+                and value.get("contentId")
+            ):
+                found["videos"].append(value)
             elif key == "channelRenderer" and isinstance(value, dict) and value.get("channelId"):
                 found["channels"].append(value)
+            elif key == "continuationItemRenderer" and isinstance(value, dict):
+                token = _first_token(value)
+                if token:
+                    found["token"] = token
             elif key == "continuationCommand" and isinstance(value, dict) and value.get("token"):
-                found["token"] = value["token"]
+                found["fallback"] = value["token"]
             else:
                 _collect(value, found)
     elif isinstance(node, list):
@@ -170,8 +201,42 @@ def _find_text(node, pattern):
     return ""
 
 
+def _view_text(node):
+    return node.get("content", "") if isinstance(node, dict) else ""
+
+
+def _lockup_item(lockup, fallback):
+    metadata = (lockup.get("metadata") or {}).get("lockupMetadataViewModel") or {}
+    rows = ((metadata.get("metadata") or {}).get("contentMetadataViewModel") or {}).get("metadataRows") or []
+    texts = [
+        [_view_text(part.get("text")) for part in (row.get("metadataParts") or []) if _view_text(part.get("text"))]
+        for row in rows
+    ]
+    texts = [row for row in texts if row]
+    channel = ""
+    if len(texts) >= 2:
+        channel = texts[0][0]
+        texts = texts[1:]
+    decorated = (metadata.get("image") or {}).get("decoratedAvatarViewModel") or {}
+    sources = (
+        ((decorated.get("avatar") or {}).get("avatarViewModel") or {}).get("image") or {}
+    ).get("sources") or []
+    browse = _find(decorated, "browseEndpoint") or {}
+    return models.video_item(
+        lockup["contentId"],
+        title=_view_text(metadata.get("title")),
+        channel=channel or fallback.get("name", ""),
+        channel_id=browse.get("browseId") or fallback.get("channelId", ""),
+        avatar=_absolute(sources[-1]["url"]) if sources and sources[-1].get("url") else fallback.get("avatar", ""),
+        duration=_find_text(lockup.get("contentImage"), DURATION_PATTERN) or "LIVE",
+        meta=" • ".join(text for row in texts for text in row),
+    )
+
+
 def _video_item(renderer, fallback=None):
     fallback = fallback or {}
+    if "contentId" in renderer and "videoId" not in renderer:
+        return _lockup_item(renderer, fallback)
     owner = (
         renderer.get("ownerText")
         or renderer.get("longBylineText")
@@ -228,7 +293,7 @@ def _result(data, kind):
         items = _unique([_channel_item(r) for r in found["channels"]], "channelId")
     else:
         items = _unique([_video_item(r) for r in found["videos"]], "videoId")
-    return {"items": items, "next": found["token"]}
+    return {"items": items, "next": found["token"] or found["fallback"]}
 
 
 def search_page(query, kind="video"):
@@ -309,7 +374,7 @@ def channel(channel_id):
         info = _channel_info(data, channel_id)
         found = _collect(data)
         items = [_video_item(r, info) for r in found["videos"]]
-        token = found["token"]
+        token = found["token"] or found["fallback"]
     except Exception:
         items = []
     if not items:
@@ -325,4 +390,58 @@ def channel_more(channel_id, token, info):
     data = _api("browse", {"continuation": token})
     found = _collect(data)
     items = [_video_item(r, info) for r in found["videos"]]
-    return {"items": _unique(items, "videoId"), "next": found["token"]}
+    return {"items": _unique(items, "videoId"), "next": found["token"] or found["fallback"]}
+
+
+def _oembed(video_id):
+    watch = "https://www.youtube.com/watch?v=" + video_id
+    raw = _request(OEMBED_URL % urllib.parse.quote(watch, safe=""), timeout=10)
+    return json.loads(raw.decode("utf-8"))
+
+
+def video_details(video_id):
+    title = ""
+    channel = ""
+    channel_id = ""
+    avatar = ""
+    try:
+        _ensure_session()
+        data = _api("next", {"videoId": video_id})
+        primary = _find(data, "videoPrimaryInfoRenderer") or {}
+        owner = _find(data, "videoOwnerRenderer") or {}
+        title = _text(primary.get("title"))
+        channel = _text(owner.get("title"))
+        channel_id = (owner.get("navigationEndpoint") or {}).get("browseEndpoint", {}).get("browseId", "")
+        avatars = (owner.get("thumbnail") or {}).get("thumbnails") or []
+        avatar = _absolute(avatars[-1]["url"]) if avatars else ""
+    except Exception:
+        pass
+    if not title:
+        try:
+            data = _oembed(video_id)
+            title = data.get("title", "")
+            channel = channel or data.get("author_name", "")
+        except Exception:
+            pass
+    if not title:
+        raise ValueError("The video details are not available")
+    return models.video_item(
+        video_id, title=title, channel=channel, channel_id=channel_id, avatar=avatar
+    )
+
+
+def resolve_channel(url):
+    try:
+        _ensure_session()
+        data = _api("navigation/resolve_url", {"url": url})
+        browse = (data.get("endpoint") or {}).get("browseEndpoint") or _find(data, "browseEndpoint") or {}
+        channel_id = browse.get("browseId", "")
+        if channel_id.startswith("UC"):
+            return channel_id
+    except Exception:
+        pass
+    html = _request(url).decode("utf-8", "replace")
+    match = CHANNEL_PAGE_PATTERN.search(html)
+    if not match:
+        raise ValueError("the channel was not found")
+    return match.group(1)

@@ -16,9 +16,46 @@ Page {
             Action {
                 iconName: "search"
                 text: "Search"
+                visible: !(shell.current === 0 && shell.app.feedDisabled)
                 onTriggered: shell.app.openSearch()
             }
         ]
+    }
+
+    Shortcut {
+        sequence: "Ctrl+F"
+        enabled: shell.active
+        onActivated: {
+            if (shell.current === 0 && shell.app.feedDisabled) {
+                homeTab.focusSearch();
+            } else {
+                shell.app.openSearch();
+            }
+        }
+    }
+
+    Shortcut {
+        sequence: "Ctrl+1"
+        enabled: shell.active
+        onActivated: shell.current = 0
+    }
+
+    Shortcut {
+        sequence: "Ctrl+2"
+        enabled: shell.active
+        onActivated: shell.current = 1
+    }
+
+    Shortcut {
+        sequence: "Ctrl+3"
+        enabled: shell.active
+        onActivated: shell.current = 2
+    }
+
+    Shortcut {
+        sequence: "Ctrl+4"
+        enabled: shell.active
+        onActivated: shell.current = 3
     }
 
     StackLayout {
@@ -31,6 +68,7 @@ Page {
         currentIndex: shell.current
 
         HomeTab {
+            id: homeTab
             app: shell.app
         }
 

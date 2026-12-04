@@ -1,5 +1,5 @@
 def video_item(video_id, title="", channel="", channel_id="", avatar="", duration="",
-               thumbnail="", meta="", published=""):
+               thumbnail="", meta="", published="", file="", kind=""):
     return {
         "videoId": video_id,
         "title": title,
@@ -10,6 +10,8 @@ def video_item(video_id, title="", channel="", channel_id="", avatar="", duratio
         "thumbnail": thumbnail or "https://i.ytimg.com/vi/%s/mqdefault.jpg" % video_id,
         "meta": meta,
         "published": published,
+        "file": file,
+        "kind": kind,
     }
 
 
