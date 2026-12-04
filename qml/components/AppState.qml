@@ -22,6 +22,7 @@ QtObject {
     property string quickjsArch: ""
     property string quickjsRelease: "latest"
     property int speedIndex: 2
+    property bool speedUnsupported: false
     property var categories: [
         {label: "Music", query: "trending music"},
         {label: "Gaming", query: "gaming highlights"},

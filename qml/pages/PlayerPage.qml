@@ -22,6 +22,9 @@ Page {
     property real resumeAt: 0
     property bool historyRecorded: false
     property real lastSavedPosition: -1
+    property real probeTime: 0
+    property real probePosition: 0
+    property int probeFailures: 0
     property int rating: 0
     property bool subscribed: false
     property bool downloaded: false
@@ -129,6 +132,23 @@ Page {
         onTriggered: page.saveProgress()
     }
 
+    Timer {
+        id: reapplyTimer
+        interval: 400
+        onTriggered: {
+            player.playbackRate = page.wantedRate();
+            page.probeTime = 0;
+        }
+    }
+
+    Timer {
+        interval: 3000
+        repeat: true
+        running: page.playing && page.wantedRate() !== 1 && !seekBar.dragging
+        onRunningChanged: page.probeTime = 0
+        onTriggered: page.probeSpeed()
+    }
+
     function formatTime(milliseconds) {
         var total = Math.max(0, Math.floor(milliseconds / 1000));
         var hours = Math.floor(total / 3600);
@@ -207,23 +227,66 @@ Page {
         }
         page.qualityIndex = index;
         player.source = index === 0 ? page.defaultUrl : page.formats[index - 1].url;
+        page.applySpeed();
         player.play();
     }
 
-    function applySpeed(force) {
-        var rate = page.speeds[page.app.speedIndex];
-        if (rate === 1 && player.playbackRate === 1) {
-            return;
+    function wantedRate() {
+        return page.app.speedUnsupported ? 1 : page.speeds[page.app.speedIndex];
+    }
+
+    function resetProbe() {
+        page.probeTime = 0;
+        page.probeFailures = 0;
+    }
+
+    function applySpeed() {
+        var rate = page.wantedRate();
+        if (player.playbackRate !== rate) {
+            console.log("[youtouch] setting playback rate to " + rate);
+            player.playbackRate = rate;
         }
-        if (force && player.playbackRate === rate) {
-            player.playbackRate = 1;
+    }
+
+    function reapplySpeed() {
+        console.log("[youtouch] reapplying playback rate");
+        player.playbackRate = 1;
+        reapplyTimer.restart();
+    }
+
+    function probeSpeed() {
+        var rate = page.wantedRate();
+        var now = Date.now();
+        var position = player.position;
+        if (page.probeTime > 0) {
+            var wall = now - page.probeTime;
+            var media = position - page.probePosition;
+            if (wall > 2000 && media >= 0) {
+                var ratio = media / wall;
+                console.log("[youtouch] speed probe: wanted " + rate + ", measured " + ratio.toFixed(2));
+                if (Math.abs(ratio - 1) < 0.15) {
+                    page.probeFailures = page.probeFailures + 1;
+                    if (page.probeFailures === 1) {
+                        page.reapplySpeed();
+                    } else {
+                        page.app.speedUnsupported = true;
+                        page.app.speedIndex = 2;
+                        player.playbackRate = 1;
+                        toast.show("The system media player does not support changing the speed");
+                    }
+                } else {
+                    page.probeFailures = 0;
+                }
+            }
         }
-        player.playbackRate = rate;
+        page.probeTime = now;
+        page.probePosition = position;
     }
 
     function chooseSpeed(index) {
         page.app.speedIndex = index;
-        page.applySpeed(false);
+        page.resetProbe();
+        page.applySpeed();
     }
 
     function chooseRepeat(value) {
@@ -236,6 +299,7 @@ Page {
             qualityIndex: page.qualityIndex,
             localMedia: page.localMedia,
             speedIndex: page.app.speedIndex,
+            speedLocked: page.app.speedUnsupported,
             repeat: page.app.autoRepeat
         });
         dialog.qualityChosen.connect(page.chooseQuality);
@@ -505,7 +569,7 @@ Page {
 
                     onStatusChanged: {
                         if (status === MediaPlayer.Loaded || status === MediaPlayer.Buffered) {
-                            page.applySpeed(status === MediaPlayer.Loaded);
+                            page.applySpeed();
                             if (page.resumeAt > 0) {
                                 player.seek(page.resumeAt);
                                 page.resumeAt = 0;
@@ -517,7 +581,7 @@ Page {
 
                     onPlaybackStateChanged: {
                         if (playbackState === MediaPlayer.PlayingState) {
-                            page.applySpeed(true);
+                            page.applySpeed();
                             page.recordHistory();
                         } else {
                             page.saveProgress();
@@ -644,8 +708,8 @@ Page {
                         }
 
                         Label {
-                            visible: page.app.speedIndex !== 2
-                            text: page.speeds[page.app.speedIndex] + "x"
+                            visible: page.wantedRate() !== 1
+                            text: page.wantedRate() + "x"
                             color: "white"
                             textSize: Label.Small
                         }
