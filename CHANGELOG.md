@@ -1,6 +1,7 @@
 0.2.1 (2026-12-03)
 - Removed custom icons (using now the native Lomiri icons)
 - Updated framework to 24.04-1.x
+
 No bug fixes or new features here. The bug fixes and new features will be in 0.3.0 release.
 
 0.2.0 (2026-12-02)
