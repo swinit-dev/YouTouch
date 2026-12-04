@@ -8,6 +8,7 @@ CMakeFiles/
 cmake_install.cmake
 install_manifest.txt
 Makefile
+src/__pycache__/
 *_autogen/
 .idea/
 .vscode/

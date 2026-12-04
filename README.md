@@ -19,7 +19,7 @@
 ---
 
 - App ID: `yt.swinit-dev`
-- Version: `0.3.0`
+- Version: `0.3.1`
 - Framework: `ubuntu-touch-24.04-1.x`
 
 ## Features
@@ -141,6 +141,9 @@ The app can optionally embed a copy of yt-dlp by placing the official `yt-dlp` z
 │   ├── banner.svg
 │   ├── play.svg
 │   └── logo.svg
+├── scripts/
+│   ├── build.sh
+│   └── git.sh
 ├── qml/
 │   ├── Main.qml
 │   ├── components/
