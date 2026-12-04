@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
   <defs>
-    <filter id="sombra" x="-20%" y="-20%" width="140%" height="140%">
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
       <feGaussianBlur in="SourceAlpha" stdDeviation="4"/>
       <feOffset dx="4" dy="4"/>
       <feComponentTransfer>
@@ -12,5 +12,5 @@
       </feMerge>
     </filter>
   </defs>
-  <polygon points="72,46 72,208 210,127" fill="#ffffff" filter="url(#sombra)"/>
+  <polygon points="72,46 72,208 210,127" fill="#ffffff" filter="url(#shadow)"/>
 </svg>
