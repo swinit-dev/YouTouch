@@ -1,6 +1,29 @@
 0.3.0 (2026-12-04)
+New features
+- Support for ARM64, ARMHF and AMD64 (the AMD64 click package runs on Lomiri desktops)
+- Default video quality in Settings (falls back to Auto for a single video when the quality is not available)
+- Open YouTube video and channel links from the search bar, with a paste button (optional, off by default)
+- Receive YouTube links from other apps through the system share menu
+- Share button in the Player: copy the link or share it with another app
+- Optional "Disable feed" switch in Settings, for a search-only Home
+- Repeat switch in the Player settings
+- Download as video or audio, chosen in a popup
+- Local playlists, saved on your device
+- Watch history, removable with a swipe
+- Continue watching: every video resumes exactly where you stopped
+- Local media: downloaded videos are identified in the Player and keep their own quality
+- Desktop improvements: keyboard shortcuts, wide layouts and responsive resizing
+- Settings and About buttons moved to the top toolbar
+- New About page with version, description, Source Code button and credits
+- Upgrade options: choose the yt-dlp branch (Stable, Nightly or Master), the QuickJS-NG architecture and release, and remove either component
+- CONTRIBUTING.md with ways to help the project
 
-*TBA*
+Bug fixes
+- The screen now stays on only while a video is actually playing
+- Playback speed is applied correctly. If your system media player does not support it, the app now says so instead of pretending
+- Endless scrolling now works in channel pages and Subscriptions
+- Categories like Cooking no longer show content from your recent likes. Only "For you" uses your whole like and dislike history
+- Faster video loading: persistent yt-dlp cache, engine preloaded on startup and recently opened videos reopen instantly
 
 0.2.1 (2026-12-03)
 - Removed custom icons (using now the native Lomiri icons)
