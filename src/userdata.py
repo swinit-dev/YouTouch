@@ -3,8 +3,10 @@ import os
 import re
 import shutil
 import time
+import threading
 import unicodedata
 import urllib.parse
+import uuid
 import zipfile
 
 import models
@@ -16,7 +18,11 @@ STOPWORDS = frozenset((
     "que", "para", "com", "uma", "dos", "das", "por", "mais", "como", "não", "nao", "são",
 ))
 
+HISTORY_LIMIT = 300
+PROGRESS_MIN_MS = 5000
+
 _root = None
+_lock = threading.RLock()
 
 
 def init(base):
@@ -42,10 +48,47 @@ def _read(name, default):
 
 
 def _write(name, data):
-    temporary = _path(name) + ".tmp"
-    with open(temporary, "w", encoding="utf-8") as handle:
-        json.dump(data, handle, ensure_ascii=False, indent=2)
-    os.replace(temporary, _path(name))
+    with _lock:
+        temporary = _path(name) + ".tmp"
+        with open(temporary, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, ensure_ascii=False, indent=2)
+        os.replace(temporary, _path(name))
+
+
+def _clock(milliseconds):
+    total = max(0, int(milliseconds // 1000))
+    hours, rest = divmod(total, 3600)
+    minutes, seconds = divmod(rest, 60)
+    if hours:
+        return "%d:%02d:%02d" % (hours, minutes, seconds)
+    return "%d:%02d" % (minutes, seconds)
+
+
+def _entry(meta, **extra):
+    entry = {
+        "title": meta.get("title", ""),
+        "channel": meta.get("channel", ""),
+        "channelId": meta.get("channelId", ""),
+        "channelAvatar": meta.get("channelAvatar", ""),
+        "thumbnail": meta.get("thumbnail", ""),
+        "duration": meta.get("duration", ""),
+        "ts": round(time.time(), 3),
+    }
+    entry.update(extra)
+    return entry
+
+
+def _item(video_id, entry, meta=""):
+    return models.video_item(
+        video_id,
+        title=entry.get("title", ""),
+        channel=entry.get("channel", ""),
+        channel_id=entry.get("channelId", ""),
+        avatar=entry.get("channelAvatar", ""),
+        duration=entry.get("duration", ""),
+        thumbnail=entry.get("thumbnail", ""),
+        meta=meta,
+    )
 
 
 def profile_get():
@@ -90,24 +133,18 @@ def rating(video_id):
 
 
 def rate(video_id, value, meta):
-    likes = _read("likes.json", {})
-    dislikes = _read("dislikes.json", {})
-    likes.pop(video_id, None)
-    dislikes.pop(video_id, None)
-    entry = {
-        "title": meta.get("title", ""),
-        "channel": meta.get("channel", ""),
-        "channelId": meta.get("channelId", ""),
-        "channelAvatar": meta.get("channelAvatar", ""),
-        "thumbnail": meta.get("thumbnail", ""),
-        "ts": int(time.time()),
-    }
-    if value == 1:
-        likes[video_id] = entry
-    elif value == -1:
-        dislikes[video_id] = entry
-    _write("likes.json", likes)
-    _write("dislikes.json", dislikes)
+    with _lock:
+        likes = _read("likes.json", {})
+        dislikes = _read("dislikes.json", {})
+        likes.pop(video_id, None)
+        dislikes.pop(video_id, None)
+        entry = _entry(meta)
+        if value == 1:
+            likes[video_id] = entry
+        elif value == -1:
+            dislikes[video_id] = entry
+        _write("likes.json", likes)
+        _write("dislikes.json", dislikes)
     return value if value in (1, -1) else 0
 
 
@@ -118,17 +155,7 @@ def disliked_ids():
 def likes_items():
     entries = _read("likes.json", {})
     ordered = sorted(entries.items(), key=lambda pair: pair[1].get("ts", 0), reverse=True)
-    return [
-        models.video_item(
-            video_id,
-            title=entry.get("title", ""),
-            channel=entry.get("channel", ""),
-            channel_id=entry.get("channelId", ""),
-            avatar=entry.get("channelAvatar", ""),
-            thumbnail=entry.get("thumbnail", ""),
-        )
-        for video_id, entry in ordered
-    ]
+    return [_item(video_id, entry) for video_id, entry in ordered]
 
 
 def subscriptions():
@@ -145,14 +172,15 @@ def is_subscribed(channel_id):
 
 
 def toggle_subscription(channel_id, name, avatar):
-    entries = _read("subscriptions.json", {})
-    if channel_id in entries:
-        del entries[channel_id]
-        subscribed = False
-    else:
-        entries[channel_id] = {"name": name, "avatar": avatar, "ts": int(time.time())}
-        subscribed = True
-    _write("subscriptions.json", entries)
+    with _lock:
+        entries = _read("subscriptions.json", {})
+        if channel_id in entries:
+            del entries[channel_id]
+            subscribed = False
+        else:
+            entries[channel_id] = {"name": name, "avatar": avatar, "ts": int(time.time())}
+            subscribed = True
+        _write("subscriptions.json", entries)
     return subscribed
 
 
@@ -176,35 +204,47 @@ def preferences():
     return {"channels": channels, "tokens": tokens}
 
 
-def top_tokens(prefs, count):
-    positive = [(score, token) for token, score in prefs["tokens"].items() if score >= 1.0]
-    positive.sort(reverse=True)
-    return [token for _, token in positive[:count]]
-
-
-def for_you_query(prefs, interests):
-    tokens = top_tokens(prefs, 3)
-    if tokens:
-        return " ".join(tokens)
-    if interests:
-        return " ".join(interests[:2]).lower() + " videos"
-    return "popular videos"
+def for_you_queries(prefs, interests, count=3):
+    queries = []
+    used = set()
+    liked = sorted(_read("likes.json", {}).values(), key=lambda entry: entry.get("ts", 0), reverse=True)
+    for entry in liked:
+        tokens = [
+            token for token in dict.fromkeys(_tokens(entry.get("title", "")))
+            if token not in used and prefs["tokens"].get(token, 0.0) >= 1.0
+        ]
+        if not tokens:
+            continue
+        tokens.sort(key=lambda token: -prefs["tokens"][token])
+        chosen = tokens[:2]
+        used.update(chosen)
+        queries.append(" ".join(chosen))
+        if len(queries) >= count:
+            break
+    for interest in interests:
+        if len(queries) >= count:
+            break
+        text = interest.lower() + " videos"
+        if text not in queries:
+            queries.append(text)
+    return queries or ["popular videos"]
 
 
 def _clamp(value, low, high):
     return max(low, min(high, value))
 
 
-def _score(item, prefs):
+def _score(item, prefs, scoped):
     key = item.get("channelId") or item.get("channel")
     score = _clamp(prefs["channels"].get(key, 0.0), -4.0, 4.0) * 2.0
-    for token in set(_tokens(item.get("title", ""))):
-        score += _clamp(prefs["tokens"].get(token, 0.0), -3.0, 3.0) * 0.6
+    if not scoped:
+        for token in set(_tokens(item.get("title", ""))):
+            score += _clamp(prefs["tokens"].get(token, 0.0), -3.0, 3.0) * 0.6
     return score
 
 
-def rank(items, prefs):
-    scored = [(_score(item, prefs), index, item) for index, item in enumerate(items)]
+def rank(items, prefs, scoped=False):
+    scored = [(_score(item, prefs, scoped), index, item) for index, item in enumerate(items)]
     kept = [entry for entry in scored if entry[0] > -2.0]
     if len(kept) < 8:
         kept = scored
@@ -213,9 +253,10 @@ def rank(items, prefs):
 
 
 def downloads_record(video_id, entry):
-    index = _read("downloads.json", {})
-    index[video_id] = entry
-    _write("downloads.json", index)
+    with _lock:
+        index = _read("downloads.json", {})
+        index[video_id] = entry
+        _write("downloads.json", index)
 
 
 def download_path(video_id):
@@ -224,6 +265,10 @@ def download_path(video_id):
         return ""
     path = os.path.join(downloads_dir(), entry.get("file", ""))
     return path if os.path.isfile(path) else ""
+
+
+def download_kind(video_id):
+    return _read("downloads.json", {}).get(video_id, {}).get("kind", "video")
 
 
 def downloads_items():
@@ -243,22 +288,168 @@ def downloads_items():
             avatar=entry.get("channelAvatar", ""),
             duration=entry.get("duration", ""),
             thumbnail="file://" + thumb if entry.get("thumb") and os.path.isfile(thumb) else "",
-            meta="%.1f MB" % (os.path.getsize(path) / 1048576.0),
+            meta="%.1f MB" % (os.path.getsize(path) / 1048576.0) + (" • Audio" if entry.get("kind") == "audio" else ""),
+            file=path,
+            kind=entry.get("kind", "video"),
         )
-        item["file"] = path
         items.append(item)
     return items
 
 
 def downloads_remove(video_id):
-    index = _read("downloads.json", {})
-    entry = index.pop(video_id, None)
-    if entry:
-        for key in ("file", "thumb"):
-            path = os.path.join(downloads_dir(), entry.get(key, ""))
-            if entry.get(key) and os.path.isfile(path):
-                os.remove(path)
-    _write("downloads.json", index)
+    with _lock:
+        index = _read("downloads.json", {})
+        entry = index.pop(video_id, None)
+        if entry:
+            for key in ("file", "thumb"):
+                path = os.path.join(downloads_dir(), entry.get(key, ""))
+                if entry.get(key) and os.path.isfile(path):
+                    os.remove(path)
+        _write("downloads.json", index)
+
+
+def history_add(video_id, meta):
+    with _lock:
+        entries = _read("history.json", {})
+        entries[video_id] = _entry(meta)
+        if len(entries) > HISTORY_LIMIT:
+            ordered = sorted(entries.items(), key=lambda pair: pair[1].get("ts", 0), reverse=True)
+            entries = dict(ordered[:HISTORY_LIMIT])
+        _write("history.json", entries)
+
+
+def history_items():
+    entries = _read("history.json", {})
+    ordered = sorted(entries.items(), key=lambda pair: pair[1].get("ts", 0), reverse=True)
+    return [_item(video_id, entry) for video_id, entry in ordered]
+
+
+def history_remove(video_id):
+    with _lock:
+        entries = _read("history.json", {})
+        if entries.pop(video_id, None) is not None:
+            _write("history.json", entries)
+
+
+def progress_save(video_id, position, duration, meta):
+    position = int(position)
+    duration = int(duration)
+    if position < PROGRESS_MIN_MS or duration <= 0 or position >= duration:
+        return
+    with _lock:
+        entries = _read("progress.json", {})
+        entries[video_id] = _entry(meta, position=position, length=duration)
+        _write("progress.json", entries)
+
+
+def progress_clear(video_id):
+    with _lock:
+        entries = _read("progress.json", {})
+        if entries.pop(video_id, None) is not None:
+            _write("progress.json", entries)
+
+
+def progress_position(video_id):
+    entry = _read("progress.json", {}).get(video_id)
+    if not entry:
+        return 0
+    return int(entry.get("position", 0))
+
+
+def continue_items():
+    entries = _read("progress.json", {})
+    ordered = sorted(entries.items(), key=lambda pair: pair[1].get("ts", 0), reverse=True)
+    items = []
+    for video_id, entry in ordered:
+        meta = "Resume at %s of %s" % (_clock(entry.get("position", 0)), _clock(entry.get("length", 0)))
+        items.append(_item(video_id, entry, meta))
+    return items
+
+
+def _playlist_video(video_id, meta):
+    video = _entry(meta)
+    video["videoId"] = video_id
+    return video
+
+
+def playlists_list(video_id=""):
+    entries = _read("playlists.json", {})
+    ordered = sorted(entries.items(), key=lambda pair: pair[1].get("created", 0))
+    return [
+        {
+            "playlistId": playlist_id,
+            "name": entry.get("name", ""),
+            "count": len(entry.get("videos", [])),
+            "contains": any(video.get("videoId") == video_id for video in entry.get("videos", [])) if video_id else False,
+        }
+        for playlist_id, entry in ordered
+    ]
+
+
+def playlist_create(name):
+    with _lock:
+        entries = _read("playlists.json", {})
+        playlist_id = uuid.uuid4().hex[:12]
+        entries[playlist_id] = {"name": name.strip() or "Playlist", "created": time.time(), "videos": []}
+        _write("playlists.json", entries)
+    return playlist_id
+
+
+def playlist_rename(playlist_id, name):
+    with _lock:
+        entries = _read("playlists.json", {})
+        if playlist_id in entries and name.strip():
+            entries[playlist_id]["name"] = name.strip()
+            _write("playlists.json", entries)
+        return entries.get(playlist_id, {}).get("name", "")
+
+
+def playlist_delete(playlist_id):
+    with _lock:
+        entries = _read("playlists.json", {})
+        if entries.pop(playlist_id, None) is not None:
+            _write("playlists.json", entries)
+
+
+def playlist_toggle(playlist_id, video_id, meta):
+    with _lock:
+        entries = _read("playlists.json", {})
+        playlist = entries.get(playlist_id)
+        if playlist is None:
+            return False
+        videos = playlist.setdefault("videos", [])
+        remaining = [video for video in videos if video.get("videoId") != video_id]
+        contains = len(remaining) == len(videos)
+        if contains:
+            remaining.append(_playlist_video(video_id, meta))
+        playlist["videos"] = remaining
+        _write("playlists.json", entries)
+        return contains
+
+
+def playlist_remove(playlist_id, video_id):
+    with _lock:
+        entries = _read("playlists.json", {})
+        playlist = entries.get(playlist_id)
+        if playlist is not None:
+            playlist["videos"] = [v for v in playlist.get("videos", []) if v.get("videoId") != video_id]
+            _write("playlists.json", entries)
+
+
+def playlist_items(playlist_id):
+    playlist = _read("playlists.json", {}).get(playlist_id)
+    if playlist is None:
+        return {"name": "", "items": []}
+    items = []
+    for video in playlist.get("videos", []):
+        video_id = video.get("videoId", "")
+        item = _item(video_id, video)
+        path = download_path(video_id)
+        if path:
+            item["file"] = path
+            item["kind"] = download_kind(video_id)
+        items.append(item)
+    return {"name": playlist.get("name", ""), "items": items}
 
 
 def _slug(text):
@@ -305,7 +496,10 @@ def import_zip(path):
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 with bundle.open(member) as source, open(target, "wb") as out:
                     shutil.copyfileobj(source, out)
-        known = ("profile.json", "likes.json", "dislikes.json", "subscriptions.json", "downloads.json")
+        known = (
+            "profile.json", "likes.json", "dislikes.json", "subscriptions.json", "downloads.json",
+            "history.json", "progress.json", "playlists.json",
+        )
         if not any(os.path.isfile(os.path.join(staging, name)) for name in known):
             raise ValueError("This zip is not a YouTouch data export")
         shutil.rmtree(previous, ignore_errors=True)

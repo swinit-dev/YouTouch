@@ -13,7 +13,8 @@ Item {
 
         Column {
             id: column
-            width: parent.width
+            width: Math.min(parent.width, units.gu(80))
+            anchors.horizontalCenter: parent.horizontalCenter
             spacing: units.gu(2)
             topPadding: units.gu(3)
 
@@ -33,7 +34,7 @@ Item {
             Label {
                 width: parent.width - units.gu(4)
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: "Local account. Your likes, dislikes, subscriptions and downloads stay on this device and are not sent to YouTube."
+                text: "Local account. Your likes, dislikes, subscriptions, history, playlists and downloads stay on this device and are not sent to YouTube."
                 wrapMode: Text.WordWrap
                 horizontalAlignment: Text.AlignHCenter
                 textSize: Label.Small
@@ -49,6 +50,63 @@ Item {
 
             Column {
                 width: parent.width
+
+                ListItem {
+                    height: units.gu(7)
+                    onClicked: tab.app.openContinue()
+
+                    ListItemLayout {
+                        title.text: "Continue watching"
+
+                        Icon {
+                            SlotsLayout.position: SlotsLayout.Leading
+                            width: units.gu(3)
+                            height: width
+                            name: "media-playback-start"
+                            color: theme.palette.normal.baseText
+                        }
+
+                        ProgressionSlot {}
+                    }
+                }
+
+                ListItem {
+                    height: units.gu(7)
+                    onClicked: tab.app.openHistory()
+
+                    ListItemLayout {
+                        title.text: "History"
+
+                        Icon {
+                            SlotsLayout.position: SlotsLayout.Leading
+                            width: units.gu(3)
+                            height: width
+                            name: "history"
+                            color: theme.palette.normal.baseText
+                        }
+
+                        ProgressionSlot {}
+                    }
+                }
+
+                ListItem {
+                    height: units.gu(7)
+                    onClicked: tab.app.openPlaylists()
+
+                    ListItemLayout {
+                        title.text: "Playlists"
+
+                        Icon {
+                            SlotsLayout.position: SlotsLayout.Leading
+                            width: units.gu(3)
+                            height: width
+                            name: "media-playlist"
+                            color: theme.palette.normal.baseText
+                        }
+
+                        ProgressionSlot {}
+                    }
+                }
 
                 ListItem {
                     height: units.gu(7)

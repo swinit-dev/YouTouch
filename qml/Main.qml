@@ -1,11 +1,14 @@
 import QtQuick 2.12
 import Lomiri.Components 1.3
 import Lomiri.Components.Popups 1.3
+import Lomiri.Content 1.3
 import io.thp.pyotherside 1.4
 import "components"
 
 MainView {
     id: root
+    readonly property string appVersion: "0.3.0"
+    readonly property string appDescription: "The native YouTube app for Ubuntu Touch"
     applicationName: "yt.swinit-dev"
     automaticOrientation: true
     width: units.gu(45)
@@ -15,6 +18,44 @@ MainView {
         id: app
         py: backend
         stack: pageStack
+        version: root.appVersion
+        description: root.appDescription
+        wide: root.width >= units.gu(90)
+    }
+
+    Shortcut {
+        sequence: "Alt+Left"
+        onActivated: {
+            if (pageStack.depth > 1) {
+                pageStack.pop();
+            }
+        }
+    }
+
+    Shortcut {
+        sequence: "Ctrl+,"
+        onActivated: app.openSettings()
+    }
+
+    Connections {
+        target: ContentHub
+        onShareRequested: {
+            var text = "";
+            for (var i = 0; i < transfer.items.length; i++) {
+                var item = transfer.items[i];
+                var candidate = String(item.url) !== "" ? String(item.url) : String(item.text);
+                if (candidate !== "") {
+                    text = candidate;
+                    break;
+                }
+            }
+            if (transfer.finalize) {
+                transfer.finalize();
+            }
+            if (text !== "") {
+                app.receiveLink(text);
+            }
+        }
     }
 
     Python {
@@ -29,20 +70,27 @@ MainView {
             addImportPath(Qt.resolvedUrl("../src/"));
             importModule("backend", function() {
                 call("backend.init", [], function() {
-                    call("backend.profile_get", [], function(profile) {
-                        app.applyProfile(profile);
-                        pageStack.push(Qt.resolvedUrl("pages/MainShell.qml"), {app: app});
-                        if (!profile.exists) {
-                            app.openProfile(true);
-                        }
-                        call("backend.components_info", [], function(info) {
-                            if (info.missing.length > 0) {
-                                PopupUtils.open(
-                                    Qt.resolvedUrl("components/MissingComponentsDialog.qml"),
-                                    root,
-                                    {py: backend, missing: info.missing}
-                                );
+                    call("backend.settings_get", [], function(settings) {
+                        app.applySettings(settings);
+                        call("backend.profile_get", [], function(profile) {
+                            app.applyProfile(profile);
+                            pageStack.push(Qt.resolvedUrl("pages/MainShell.qml"), {app: app});
+                            if (!profile.exists) {
+                                app.openProfile(true);
                             }
+                            app.ready = true;
+                            app.consumePending();
+                            call("backend.components_info", [], function(info) {
+                                if (info.missing.length > 0) {
+                                    PopupUtils.open(
+                                        Qt.resolvedUrl("components/MissingComponentsDialog.qml"),
+                                        root,
+                                        {py: backend, missing: info.missing}
+                                    );
+                                } else {
+                                    call("backend.warm_up", [], function() {});
+                                }
+                            });
                         });
                     });
                 });

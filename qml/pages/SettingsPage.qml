@@ -16,22 +16,64 @@ Page {
     property bool quickjsWorking: false
     property bool dataBusy: false
     property string pendingImport: ""
+    property var architectures: []
+    property var ytdlpChannels: []
+    property var quickjsReleases: [{id: "latest", label: "Latest release"}]
+    property var qualityHeights: [0, 144, 240, 360, 480, 720, 1080]
+    property var qualityLabels: ["Auto", "144p", "240p", "360p", "480p", "720p", "1080p"]
+    property string deviceArch: ""
 
     header: PageHeader {
         id: header
         title: "Settings"
+        trailingActionBar.actions: [
+            Action {
+                iconName: "info"
+                text: "About"
+                onTriggered: page.app.openInfo()
+            }
+        ]
     }
 
-    Component.onCompleted: page.py.call("backend.components_info", [], function(info) {
-        page.ytdlpVersion = info.ytdlp;
-        page.quickjsVersion = info.quickjs;
-        page.engineError = info.error;
-    })
+    function indexOfId(list, id, fallback) {
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].id === id) {
+                return i;
+            }
+        }
+        return fallback;
+    }
 
-    function upgrade(method, workingProperty, statusProperty, versionProperty, name) {
+    function labelsOf(list) {
+        return list.map(function(entry) {
+            return entry.label;
+        });
+    }
+
+    function selectedArch() {
+        return page.app.quickjsArch !== "" ? page.app.quickjsArch : page.deviceArch;
+    }
+
+    Component.onCompleted: {
+        page.py.call("backend.components_info", [], function(info) {
+            page.ytdlpVersion = info.ytdlp;
+            page.quickjsVersion = info.quickjs;
+            page.engineError = info.error;
+        });
+        page.py.call("backend.upgrade_options", [], function(options) {
+            page.deviceArch = options.deviceArch;
+            page.architectures = options.architectures;
+            page.ytdlpChannels = options.ytdlpChannels;
+        });
+        page.py.call("backend.quickjs_releases", [], function(reply) {
+            page.quickjsReleases = reply.releases;
+        });
+    }
+
+    function upgrade(method, args, workingProperty, statusProperty, versionProperty, name) {
         page[workingProperty] = true;
         page[statusProperty] = "Checking for updates...";
-        page.py.call(method, [], function(reply) {
+        page.py.call(method, args, function(reply) {
             page[workingProperty] = false;
             if (reply.status === "updated") {
                 page[versionProperty] = reply.version;
@@ -44,6 +86,23 @@ Page {
             } else {
                 page[statusProperty] = reply.message;
             }
+        });
+    }
+
+    function confirmRemove(method, versionProperty, statusProperty, name) {
+        var dialog = PopupUtils.open(Qt.resolvedUrl("../components/ConfirmDialog.qml"), page, {
+            title: "Remove " + name + "?",
+            text: name + " will be deleted from this device. Videos will not play until it is installed again.",
+            confirmText: "Remove"
+        });
+        dialog.confirmed.connect(function() {
+            page.py.call(method, [], function(reply) {
+                page[versionProperty] = "";
+                page[statusProperty] = name + " removed";
+                if (name === "yt-dlp") {
+                    page.engineError = "";
+                }
+            });
         });
     }
 
@@ -68,7 +127,7 @@ Page {
     function confirmImport() {
         var dialog = PopupUtils.open(Qt.resolvedUrl("../components/ConfirmDialog.qml"), page, {
             title: "Replace your data?",
-            text: "Importing replaces your current local account, likes, dislikes, subscriptions and downloads with the content of the zip file.",
+            text: "Importing replaces your current local account, likes, dislikes, subscriptions, history, playlists and downloads with the content of the zip file.",
             confirmText: "Import data"
         });
         dialog.confirmed.connect(page.importData);
@@ -94,7 +153,7 @@ Page {
     function confirmReset() {
         var dialog = PopupUtils.open(Qt.resolvedUrl("../components/ConfirmDialog.qml"), page, {
             title: "Are you sure?",
-            text: "This permanently deletes your local account, likes, dislikes, subscriptions and downloaded videos from this device. This cannot be undone.",
+            text: "This permanently deletes your local account, likes, dislikes, subscriptions, history, playlists and downloaded videos from this device. This cannot be undone.",
             confirmText: "Delete everything"
         });
         dialog.confirmed.connect(page.resetData);
@@ -146,11 +205,65 @@ Page {
             id: column
             anchors {
                 top: parent.top
-                left: parent.left
-                right: parent.right
+                horizontalCenter: parent.horizontalCenter
                 margins: units.gu(2)
             }
+            width: Math.min(page.width - units.gu(4), units.gu(70))
             spacing: units.gu(2)
+
+            Label {
+                text: "Playback"
+                textSize: Label.Large
+            }
+
+            OptionSelector {
+                width: parent.width
+                text: "Default video quality"
+                model: page.qualityLabels
+                selectedIndex: Math.max(0, page.qualityHeights.indexOf(page.app.defaultQuality))
+                onSelectedIndexChanged: {
+                    if (page.qualityHeights[selectedIndex] !== page.app.defaultQuality) {
+                        page.app.setSetting("defaultQuality", page.qualityHeights[selectedIndex]);
+                    }
+                }
+            }
+
+            Label {
+                text: "Home and search"
+                textSize: Label.Large
+            }
+
+            ListItem {
+                width: parent.width
+                height: units.gu(8)
+
+                ListItemLayout {
+                    title.text: "Disable feed"
+                    subtitle.text: "Show only the search bar on the Home tab"
+
+                    Switch {
+                        SlotsLayout.position: SlotsLayout.Trailing
+                        checked: page.app.feedDisabled
+                        onClicked: page.app.setSetting("feedDisabled", checked)
+                    }
+                }
+            }
+
+            ListItem {
+                width: parent.width
+                height: units.gu(8)
+
+                ListItemLayout {
+                    title.text: "Open YouTube links from search"
+                    subtitle.text: "Paste a video or channel link in the search bar"
+
+                    Switch {
+                        SlotsLayout.position: SlotsLayout.Trailing
+                        checked: page.app.searchUrls
+                        onClicked: page.app.setSetting("searchUrls", checked)
+                    }
+                }
+            }
 
             Label {
                 text: "yt-dlp"
@@ -171,11 +284,37 @@ Page {
                 color: theme.palette.normal.negative
             }
 
-            Button {
-                text: "Upgrade yt-dlp"
-                color: theme.palette.normal.positive
-                enabled: !page.ytdlpWorking && !page.quickjsWorking
-                onClicked: page.upgrade("backend.update_engine", "ytdlpWorking", "ytdlpStatus", "ytdlpVersion", "yt-dlp")
+            OptionSelector {
+                width: parent.width
+                text: "Branch"
+                model: page.labelsOf(page.ytdlpChannels)
+                selectedIndex: page.indexOfId(page.ytdlpChannels, page.app.ytdlpChannel, 0)
+                onSelectedIndexChanged: {
+                    if (page.ytdlpChannels.length > 0 && page.ytdlpChannels[selectedIndex].id !== page.app.ytdlpChannel) {
+                        page.app.setSetting("ytdlpChannel", page.ytdlpChannels[selectedIndex].id);
+                    }
+                }
+            }
+
+            Row {
+                width: parent.width
+                spacing: units.gu(1)
+
+                Button {
+                    width: (parent.width - parent.spacing) / 2
+                    text: "Upgrade yt-dlp"
+                    color: theme.palette.normal.positive
+                    enabled: !page.ytdlpWorking && !page.quickjsWorking
+                    onClicked: page.upgrade("backend.update_engine", [page.app.ytdlpChannel], "ytdlpWorking", "ytdlpStatus", "ytdlpVersion", "yt-dlp")
+                }
+
+                Button {
+                    width: (parent.width - parent.spacing) / 2
+                    text: "Remove"
+                    color: theme.palette.normal.negative
+                    enabled: !page.ytdlpWorking && !page.quickjsWorking && page.ytdlpVersion !== ""
+                    onClicked: page.confirmRemove("backend.remove_engine", "ytdlpVersion", "ytdlpStatus", "yt-dlp")
+                }
             }
 
             ActivityIndicator {
@@ -200,11 +339,49 @@ Page {
                 wrapMode: Text.WordWrap
             }
 
-            Button {
-                text: "Upgrade QuickJS-NG"
-                color: theme.palette.normal.positive
-                enabled: !page.ytdlpWorking && !page.quickjsWorking
-                onClicked: page.upgrade("backend.update_quickjs", "quickjsWorking", "quickjsStatus", "quickjsVersion", "QuickJS-NG")
+            OptionSelector {
+                width: parent.width
+                text: "Architecture"
+                model: page.labelsOf(page.architectures)
+                selectedIndex: page.indexOfId(page.architectures, page.selectedArch(), 0)
+                onSelectedIndexChanged: {
+                    if (page.architectures.length > 0 && page.architectures[selectedIndex].id !== page.selectedArch()) {
+                        page.app.setSetting("quickjsArch", page.architectures[selectedIndex].id);
+                    }
+                }
+            }
+
+            OptionSelector {
+                width: parent.width
+                text: "Version"
+                model: page.labelsOf(page.quickjsReleases)
+                selectedIndex: page.indexOfId(page.quickjsReleases, page.app.quickjsRelease, 0)
+                onSelectedIndexChanged: {
+                    if (page.quickjsReleases[selectedIndex].id !== page.app.quickjsRelease) {
+                        page.app.setSetting("quickjsRelease", page.quickjsReleases[selectedIndex].id);
+                    }
+                }
+            }
+
+            Row {
+                width: parent.width
+                spacing: units.gu(1)
+
+                Button {
+                    width: (parent.width - parent.spacing) / 2
+                    text: "Upgrade QuickJS-NG"
+                    color: theme.palette.normal.positive
+                    enabled: !page.ytdlpWorking && !page.quickjsWorking
+                    onClicked: page.upgrade("backend.update_quickjs", [page.selectedArch(), page.app.quickjsRelease], "quickjsWorking", "quickjsStatus", "quickjsVersion", "QuickJS-NG")
+                }
+
+                Button {
+                    width: (parent.width - parent.spacing) / 2
+                    text: "Remove"
+                    color: theme.palette.normal.negative
+                    enabled: !page.ytdlpWorking && !page.quickjsWorking && page.quickjsVersion !== ""
+                    onClicked: page.confirmRemove("backend.remove_quickjs", "quickjsVersion", "quickjsStatus", "QuickJS-NG")
+                }
             }
 
             ActivityIndicator {
@@ -225,7 +402,7 @@ Page {
 
             Label {
                 width: parent.width
-                text: "Your local account, likes, dislikes, subscriptions and downloads."
+                text: "Your local account, likes, dislikes, subscriptions, history, playlists and downloads."
                 wrapMode: Text.WordWrap
                 textSize: Label.Small
                 color: theme.palette.normal.backgroundSecondaryText
@@ -259,26 +436,6 @@ Page {
                 visible: page.dataStatus !== ""
                 text: page.dataStatus
                 wrapMode: Text.WordWrap
-            }
-
-            ListItem {
-                width: parent.width
-                height: units.gu(7)
-                onClicked: page.app.openInfo()
-
-                ListItemLayout {
-                    title.text: "Info"
-
-                    Icon {
-                        SlotsLayout.position: SlotsLayout.Leading
-                        width: units.gu(3)
-                        height: width
-                        name: "info"
-                        color: theme.palette.normal.baseText
-                    }
-
-                    ProgressionSlot {}
-                }
             }
         }
     }

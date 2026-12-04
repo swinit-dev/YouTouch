@@ -8,6 +8,9 @@ Item {
     property bool active: false
     property bool dirty: true
     property bool busy: false
+    property bool loadingMore: false
+    property bool hasMore: false
+    property int requestCounter: 0
     property string errorText: ""
 
     ListModel {
@@ -18,11 +21,36 @@ Item {
         id: channels
     }
 
+    function loadMore() {
+        if (tab.loadingMore || tab.busy || !tab.hasMore) {
+            return;
+        }
+        tab.loadingMore = true;
+        var current = tab.requestCounter;
+        tab.app.py.call("backend.subscriptions_more", [], function(reply) {
+            if (current !== tab.requestCounter) {
+                return;
+            }
+            tab.loadingMore = false;
+            for (var i = 0; i < reply.items.length; i++) {
+                results.append(reply.items[i]);
+            }
+            tab.hasMore = reply.more;
+        });
+    }
+
     function reload() {
         tab.dirty = false;
         tab.busy = true;
+        tab.loadingMore = false;
+        tab.hasMore = false;
         tab.errorText = "";
+        tab.requestCounter = tab.requestCounter + 1;
+        var current = tab.requestCounter;
         tab.app.py.call("backend.subscriptions_feed", [], function(reply) {
+            if (current !== tab.requestCounter) {
+                return;
+            }
             tab.busy = false;
             results.clear();
             channels.clear();
@@ -36,6 +64,7 @@ Item {
             for (var j = 0; j < reply.items.length; j++) {
                 results.append(reply.items[j]);
             }
+            tab.hasMore = reply.more;
         });
     }
 
@@ -115,6 +144,8 @@ Item {
         }
         app: tab.app
         model: results
+        loadingMore: tab.loadingMore
+        onEndReached: tab.loadMore()
     }
 
     ActivityIndicator {

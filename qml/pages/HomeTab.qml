@@ -13,6 +13,21 @@ Item {
     property int requestCounter: 0
     property var seen: ({})
     property var chips: []
+    readonly property bool feedOn: !tab.app.feedDisabled
+
+    function focusSearch() {
+        if (searchLoader.item) {
+            searchLoader.item.focusField();
+        }
+    }
+
+    function startFeed() {
+        if (!tab.feedOn) {
+            return;
+        }
+        tab.buildChips();
+        tab.loadChip(0);
+    }
 
     ListModel {
         id: results
@@ -72,7 +87,8 @@ Item {
         }
         tab.loadingMore = true;
         var current = tab.requestCounter;
-        tab.app.py.call("backend.feed_more", [tab.nextToken], function(reply) {
+        var scoped = tab.selected > 0 && tab.chips[tab.selected].query !== "";
+        tab.app.py.call("backend.feed_more", [tab.nextToken, scoped], function(reply) {
             if (current !== tab.requestCounter) {
                 return;
             }
@@ -91,19 +107,30 @@ Item {
 
     Connections {
         target: tab.app
-        onInterestsChanged: {
-            tab.buildChips();
-            tab.loadChip(0);
-        }
-        onDataReplaced: {
-            tab.buildChips();
-            tab.loadChip(0);
+        onInterestsChanged: tab.startFeed()
+        onDataReplaced: tab.startFeed()
+        onFeedDisabledChanged: {
+            if (tab.app.feedDisabled) {
+                tab.requestCounter = tab.requestCounter + 1;
+                tab.busy = false;
+                tab.loadingMore = false;
+                tab.errorText = "";
+                results.clear();
+            } else {
+                tab.startFeed();
+            }
         }
     }
 
-    Component.onCompleted: {
-        tab.buildChips();
-        tab.loadChip(0);
+    Component.onCompleted: tab.startFeed()
+
+    Loader {
+        id: searchLoader
+        anchors.fill: parent
+        active: !tab.feedOn
+        sourceComponent: SearchView {
+            app: tab.app
+        }
     }
 
     ListView {
@@ -114,6 +141,7 @@ Item {
             right: parent.right
         }
         height: units.gu(6)
+        visible: tab.feedOn
         orientation: ListView.Horizontal
         spacing: units.gu(1)
         leftMargin: units.gu(1)
@@ -154,6 +182,7 @@ Item {
             right: parent.right
             bottom: parent.bottom
         }
+        visible: tab.feedOn
         app: tab.app
         model: results
         loadingMore: tab.loadingMore
@@ -162,13 +191,13 @@ Item {
 
     ActivityIndicator {
         anchors.centerIn: parent
-        running: tab.busy
+        running: tab.busy && tab.feedOn
     }
 
     Label {
         anchors.centerIn: parent
         width: parent.width - units.gu(4)
-        visible: tab.errorText !== ""
+        visible: tab.errorText !== "" && tab.feedOn
         text: tab.errorText
         wrapMode: Text.WordWrap
         horizontalAlignment: Text.AlignHCenter

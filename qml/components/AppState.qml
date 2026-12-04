@@ -4,11 +4,24 @@ QtObject {
     id: app
     property var py
     property var stack
+    property string version: ""
+    property string description: "The native YouTube app for Ubuntu Touch"
+    property bool wide: false
+    property bool ready: false
+    property var pendingLinks: []
     property bool hasProfile: false
     property string username: ""
     property string avatar: ""
     property var interests: []
     property var downloadStates: ({})
+    property int defaultQuality: 0
+    property bool searchUrls: false
+    property bool feedDisabled: false
+    property bool autoRepeat: false
+    property string ytdlpChannel: "stable"
+    property string quickjsArch: ""
+    property string quickjsRelease: "latest"
+    property int speedIndex: 2
     property var categories: [
         {label: "Music", query: "trending music"},
         {label: "Gaming", query: "gaming highlights"},
@@ -32,6 +45,22 @@ QtObject {
         app.interests = profile.interests;
     }
 
+    function applySettings(settings) {
+        app.defaultQuality = settings.defaultQuality;
+        app.searchUrls = settings.searchUrls;
+        app.feedDisabled = settings.feedDisabled;
+        app.autoRepeat = settings.autoRepeat;
+        app.ytdlpChannel = settings.ytdlpChannel;
+        app.quickjsArch = settings.quickjsArch;
+        app.quickjsRelease = settings.quickjsRelease;
+    }
+
+    function setSetting(key, value) {
+        app.py.call("backend.settings_set", [key, value], function(settings) {
+            app.applySettings(settings);
+        });
+    }
+
     function setDownloadState(videoId, state, percent, message) {
         var copy = {};
         for (var key in app.downloadStates) {
@@ -49,8 +78,46 @@ QtObject {
         app.stack.push(Qt.resolvedUrl("../pages/PlayerPage.qml"), {app: app, video: video});
     }
 
+    function openVideoById(videoId) {
+        app.openVideo({
+            videoId: videoId,
+            title: "",
+            channel: "",
+            channelId: "",
+            channelAvatar: "",
+            thumbnail: "https://i.ytimg.com/vi/" + videoId + "/mqdefault.jpg",
+            duration: ""
+        });
+    }
+
     function openChannel(channel) {
         app.stack.push(Qt.resolvedUrl("../pages/ChannelPage.qml"), {app: app, channel: channel});
+    }
+
+    function openLink(text) {
+        app.py.call("backend.open_url", [text], function(reply) {
+            if (reply.type === "video") {
+                app.openVideoById(reply.videoId);
+            } else if (reply.type === "channel") {
+                app.openChannel(reply.channel);
+            }
+        });
+    }
+
+    function receiveLink(text) {
+        if (!app.ready) {
+            app.pendingLinks = app.pendingLinks.concat([text]);
+            return;
+        }
+        app.openLink(text);
+    }
+
+    function consumePending() {
+        var links = app.pendingLinks;
+        app.pendingLinks = [];
+        if (links.length > 0) {
+            app.openLink(links[links.length - 1]);
+        }
     }
 
     function openSearch() {
@@ -71,5 +138,25 @@ QtObject {
 
     function openLiked() {
         app.stack.push(Qt.resolvedUrl("../pages/LikedPage.qml"), {app: app});
+    }
+
+    function openHistory() {
+        app.stack.push(Qt.resolvedUrl("../pages/HistoryPage.qml"), {app: app});
+    }
+
+    function openContinue() {
+        app.stack.push(Qt.resolvedUrl("../pages/ContinuePage.qml"), {app: app});
+    }
+
+    function openPlaylists() {
+        app.stack.push(Qt.resolvedUrl("../pages/PlaylistsPage.qml"), {app: app});
+    }
+
+    function openPlaylist(playlistId, name) {
+        app.stack.push(Qt.resolvedUrl("../pages/PlaylistPage.qml"), {app: app, playlistId: playlistId, name: name});
+    }
+
+    function openAddToPlaylist(video) {
+        app.stack.push(Qt.resolvedUrl("../pages/AddToPlaylistPage.qml"), {app: app, video: video});
     }
 }

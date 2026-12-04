@@ -4,6 +4,7 @@ import os
 import platform
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -15,8 +16,10 @@ import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 
+import appsettings
 import frontends
 import innertube
+import urls
 import userdata
 
 try:
@@ -25,8 +28,19 @@ except ImportError:
     pyotherside = None
 
 APP_ID = "yt.swinit-dev"
-RELEASE_API = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
-RELEASE_URL = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
+YTDLP_CHANNELS = (
+    ("stable", "Stable", "yt-dlp/yt-dlp"),
+    ("nightly", "Nightly", "yt-dlp/yt-dlp-nightly-builds"),
+    ("master", "Master", "yt-dlp/yt-dlp-master-builds"),
+)
+ARCHITECTURES = (("arm64", "ARM64"), ("amd64", "AMD64"), ("armhf", "ARMHF"))
+URL_CACHE_TTL = 5400
+URL_CACHE_LIMIT = 40
+SUBSCRIPTIONS_PAGE = 20
+AUDIO_FORMAT = (
+    "bestaudio[protocol^=http][ext=m4a]/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]"
+    "/bestaudio/worst[vcodec!=none][acodec!=none]"
+)
 USER_AGENT = "YouTouch/0.1"
 STREAM_FORMAT = (
     "best[protocol^=m3u8][height<=720][vcodec!=none][acodec!=none]"
@@ -37,11 +51,12 @@ STREAM_FORMAT = (
 VERSION_PATTERN = re.compile(r"__version__\s*=\s*['\"]([^'\"]+)['\"]")
 
 QUICKJS_RELEASE_API = "https://api.github.com/repos/quickjs-ng/quickjs/releases/latest"
+QUICKJS_TAG_API = "https://api.github.com/repos/quickjs-ng/quickjs/releases/tags/%s"
+QUICKJS_RELEASES_API = "https://api.github.com/repos/quickjs-ng/quickjs/releases?per_page=8"
 ARCH_TOKENS = {
-    "aarch64": ("aarch64", "arm64"),
     "arm64": ("aarch64", "arm64"),
-    "x86_64": ("x86_64", "amd64", "x64"),
     "amd64": ("x86_64", "amd64", "x64"),
+    "armhf": ("armv7", "armv7l", "armhf", "arm32"),
 }
 SKIPPED_ASSET_MARKERS = (
     "qjsc", "wasm", "windows", "darwin", "macos", "android",
@@ -52,8 +67,13 @@ _here = os.path.dirname(os.path.abspath(__file__))
 _bundled = os.path.join(_here, "vendor", "yt-dlp")
 _engine_dir = None
 _ytdlp = None
+_resolver = None
 _load_error = ""
 _load_lock = threading.Lock()
+_resolver_lock = threading.Lock()
+_url_cache = {}
+_subscriptions = {"pool": [], "seen": set(), "offset": 0, "streams": {}}
+_subscriptions_lock = threading.Lock()
 _active_downloads = set()
 _export_lock = threading.Lock()
 
@@ -129,6 +149,8 @@ def _prepare_engine():
 
 
 def _unload():
+    global _resolver
+    _resolver = None
     for name in [m for m in sys.modules if m == "yt_dlp" or m.startswith("yt_dlp.")]:
         del sys.modules[name]
     current = _current_dir()
@@ -176,11 +198,22 @@ def _js_runtime_path():
     return _quickjs_path() if _quickjs_ready() else ""
 
 
+def _cache_dir():
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    path = os.path.join(base, APP_ID, "yt-dlp")
+    try:
+        os.makedirs(path, exist_ok=True)
+    except OSError:
+        return False
+    return path
+
+
 def _opts(extra=None):
     opts = {
         "logger": _Logger(),
         "noplaylist": True,
         "socket_timeout": 20,
+        "cachedir": _cache_dir(),
     }
     if extra:
         opts.update(extra)
@@ -204,6 +237,7 @@ def init():
     _engine_dir = os.path.join(base, APP_ID, "engine")
     os.makedirs(_engine_dir, exist_ok=True)
     userdata.init(os.path.join(base, APP_ID))
+    appsettings.init(os.path.join(base, APP_ID))
     legacy = os.path.join(_engine_dir, "yt-dlp")
     if os.path.isfile(legacy):
         os.remove(legacy)
@@ -246,13 +280,53 @@ def _muxed_formats(info):
     return [{"height": height, "url": best[height][1]} for height in sorted(best, reverse=True)]
 
 
+def _get_resolver():
+    global _resolver
+    if _resolver is None:
+        _resolver = _ytdlp.YoutubeDL(_ydl_options(STREAM_FORMAT))
+    return _resolver
+
+
+def _warm_worker():
+    if not engine_version():
+        return
+    started = time.time()
+    try:
+        if _ensure_loaded():
+            with _resolver_lock:
+                _get_resolver()
+    except Exception as exc:
+        _log("warm up failed: %s" % exc)
+    _log("warm up finished in %.1fs" % (time.time() - started))
+
+
+def warm_up():
+    threading.Thread(target=_warm_worker, daemon=True).start()
+    return {"started": True}
+
+
+def _cache_get(video_id):
+    entry = _url_cache.get(video_id)
+    if entry and time.time() - entry[0] < URL_CACHE_TTL:
+        return dict(entry[1])
+    _url_cache.pop(video_id, None)
+    return None
+
+
+def _cache_put(video_id, reply):
+    if len(_url_cache) >= URL_CACHE_LIMIT:
+        oldest = min(_url_cache, key=lambda key: _url_cache[key][0])
+        del _url_cache[oldest]
+    _url_cache[video_id] = (time.time(), dict(reply))
+
+
 def _resolve_ytdlp(video_id):
     started = time.time()
     if not _ensure_loaded():
         return {"error": "The yt-dlp engine could not load: %s" % _load_error}
     try:
-        with _ytdlp.YoutubeDL(_ydl_options(STREAM_FORMAT)) as ydl:
-            info = ydl.extract_info(
+        with _resolver_lock:
+            info = _get_resolver().extract_info(
                 "https://www.youtube.com/watch?v=" + video_id, download=False
             )
     except Exception as exc:
@@ -275,9 +349,14 @@ def _resolve_ytdlp(video_id):
 
 
 def resolve(video_id):
+    cached = _cache_get(video_id)
+    if cached:
+        _log("resolve served from cache")
+        return cached
     errors = []
     reply = _resolve_ytdlp(video_id)
     if "url" in reply:
+        _cache_put(video_id, reply)
         return reply
     errors.append(reply["error"][:200])
     _log("trying public frontends")
@@ -290,10 +369,19 @@ def resolve(video_id):
     return {"error": " | ".join(errors)}
 
 
-def update_engine():
+def _channel_repo(channel):
+    for identifier, _, repo in YTDLP_CHANNELS:
+        if identifier == channel:
+            return repo
+    return YTDLP_CHANNELS[0][2]
+
+
+def update_engine(channel=""):
+    channel = channel or appsettings.get()["ytdlpChannel"]
+    repo = _channel_repo(channel)
     try:
         request = urllib.request.Request(
-            RELEASE_API,
+            "https://api.github.com/repos/%s/releases/latest" % repo,
             headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"},
         )
         with urllib.request.urlopen(request, timeout=20) as response:
@@ -307,7 +395,8 @@ def update_engine():
     staging = os.path.join(_engine_dir, "staging")
     previous = os.path.join(_engine_dir, "previous")
     try:
-        request = urllib.request.Request(RELEASE_URL, headers={"User-Agent": USER_AGENT})
+        url = "https://github.com/%s/releases/latest/download/yt-dlp" % repo
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(request, timeout=60) as response, open(archive, "wb") as out:
             shutil.copyfileobj(response, out)
         if not zipfile.is_zipfile(archive):
@@ -330,13 +419,26 @@ def update_engine():
         if os.path.exists(archive):
             os.remove(archive)
     shutil.rmtree(previous, ignore_errors=True)
+    _url_cache.clear()
     _load()
     return {"status": "updated", "version": engine_version()}
 
 
+def remove_engine():
+    global _load_error
+    with _load_lock:
+        _unload()
+        _ytdlp_reset()
+        _load_error = ""
+        shutil.rmtree(_current_dir(), ignore_errors=True)
+    _url_cache.clear()
+    return {"ok": True}
+
+
 def _ytdlp_reset():
-    global _ytdlp
+    global _ytdlp, _resolver
     _ytdlp = None
+    _resolver = None
 
 
 def _fetch_json(url):
@@ -374,8 +476,28 @@ def _quickjs_version():
         return ""
 
 
-def _quickjs_asset(assets):
-    tokens = ARCH_TOKENS.get(platform.machine(), ())
+def device_arch():
+    machine = platform.machine().lower()
+    thirty_two_bit = struct.calcsize("P") == 4
+    if machine in ("aarch64", "arm64"):
+        return "armhf" if thirty_two_bit else "arm64"
+    if machine.startswith("arm"):
+        return "armhf"
+    if machine in ("x86_64", "amd64"):
+        return "amd64"
+    return "arm64"
+
+
+def _quickjs_arch():
+    try:
+        with open(os.path.join(_quickjs_dir(), "arch"), encoding="utf-8") as handle:
+            return handle.read().strip()
+    except OSError:
+        return ""
+
+
+def _quickjs_asset(assets, arch):
+    tokens = ARCH_TOKENS.get(arch, ())
     matches = []
     for asset in assets:
         name = asset.get("name", "").lower()
@@ -420,20 +542,24 @@ def _check_quickjs(path):
         raise ValueError("QuickJS-NG failed its self-test (exit code %d)" % result.returncode)
 
 
-def update_quickjs():
+def update_quickjs(arch="", release=""):
+    settings = appsettings.get()
+    arch = arch or settings["quickjsArch"] or device_arch()
+    release = release or settings["quickjsRelease"]
+    url = QUICKJS_RELEASE_API if release in ("", "latest") else QUICKJS_TAG_API % urllib.parse.quote(release)
     try:
-        release = _fetch_json(QUICKJS_RELEASE_API)
+        info = _fetch_json(url)
     except Exception as exc:
         return {"status": "error", "message": "Could not check for updates: %s" % exc}
-    latest = release.get("tag_name", "")
+    latest = info.get("tag_name", "")
     installed = _quickjs_version() if _quickjs_ready() else ""
-    if installed and installed == latest:
+    if installed and installed == latest and _quickjs_arch() == arch:
         return {"status": "up_to_date", "version": installed}
-    asset = _quickjs_asset(release.get("assets", []))
+    asset = _quickjs_asset(info.get("assets", []), arch)
     if asset is None:
         return {
             "status": "error",
-            "message": "No QuickJS-NG build found for this device (%s)" % platform.machine(),
+            "message": "No QuickJS-NG build found for %s in %s" % (arch, latest),
         }
     os.makedirs(_quickjs_dir(), exist_ok=True)
     archive = os.path.join(_quickjs_dir(), "download.tmp")
@@ -442,10 +568,13 @@ def update_quickjs():
         _download(asset["browser_download_url"], archive)
         _extract_quickjs(archive, candidate, asset["name"])
         os.chmod(candidate, 0o755)
-        _check_quickjs(candidate)
+        if arch == device_arch():
+            _check_quickjs(candidate)
         os.replace(candidate, _quickjs_path())
         with open(os.path.join(_quickjs_dir(), "version"), "w", encoding="utf-8") as handle:
             handle.write(latest)
+        with open(os.path.join(_quickjs_dir(), "arch"), "w", encoding="utf-8") as handle:
+            handle.write(arch)
     except Exception as exc:
         if os.path.exists(candidate):
             os.remove(candidate)
@@ -454,8 +583,43 @@ def update_quickjs():
     finally:
         if os.path.exists(archive):
             os.remove(archive)
+    _unload_resolver()
     _log("quickjs installed: %s (%s)" % (latest, asset["name"]))
     return {"status": "updated", "version": latest}
+
+
+def _unload_resolver():
+    global _resolver
+    _resolver = None
+    _url_cache.clear()
+
+
+def remove_quickjs():
+    shutil.rmtree(_quickjs_dir(), ignore_errors=True)
+    _unload_resolver()
+    return {"ok": True}
+
+
+def quickjs_releases():
+    options = [{"id": "latest", "label": "Latest release"}]
+    try:
+        for release in _fetch_json(QUICKJS_RELEASES_API):
+            tag = release.get("tag_name")
+            if tag:
+                options.append({"id": tag, "label": tag})
+    except Exception as exc:
+        _log("could not list quickjs releases: %s" % exc)
+    return {"releases": options}
+
+
+def upgrade_options():
+    settings = appsettings.get()
+    return {
+        "architectures": [{"id": key, "label": label} for key, label in ARCHITECTURES],
+        "deviceArch": device_arch(),
+        "ytdlpChannels": [{"id": key, "label": label} for key, label, _ in YTDLP_CHANNELS],
+        "settings": settings,
+    }
 
 
 def components_info():
@@ -511,19 +675,31 @@ def _unique_videos(items):
     return unique
 
 
-def _personalize(items):
+def _personalize(items, scoped):
     disliked = userdata.disliked_ids()
     kept = [item for item in _unique_videos(items) if item["videoId"] not in disliked]
-    return userdata.rank(kept, userdata.preferences())
+    return userdata.rank(kept, userdata.preferences(), scoped)
+
+
+def _interleave(groups):
+    merged = []
+    longest = max((len(group) for group in groups), default=0)
+    for index in range(longest):
+        for group in groups:
+            if index < len(group):
+                merged.append(group[index])
+    return merged
 
 
 def feed(query):
     started = time.time()
-    prefs = userdata.preferences()
-    base = query or userdata.for_you_query(prefs, userdata.profile_get()["interests"])
-    queries = [base]
-    if query:
-        queries += ["%s %s" % (base, token) for token in userdata.top_tokens(prefs, 2)]
+    scoped = bool(query)
+    if scoped:
+        queries = [query]
+    else:
+        queries = userdata.for_you_queries(
+            userdata.preferences(), userdata.profile_get()["interests"]
+        )
 
     def load(text):
         try:
@@ -534,23 +710,22 @@ def feed(query):
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         pages = list(pool.map(load, queries))
-    if pages[0] is None:
+    first = next((page for page in pages if page), None)
+    if first is None:
         return {"error": "Could not load videos. Check your connection and try again."}
-    items = list(pages[0]["items"])
-    for page in pages[1:]:
-        if page:
-            items += page["items"][:10]
-    ranked = _personalize(items)
-    _log("feed '%s' returned %d items in %.1fs" % (base, len(ranked), time.time() - started))
-    return {"items": ranked, "next": pages[0]["next"]}
+    groups = [page["items"] for page in pages if page]
+    items = groups[0] if scoped else _interleave(groups)
+    ranked = _personalize(items, scoped)
+    _log("feed %s returned %d items in %.1fs" % (queries, len(ranked), time.time() - started))
+    return {"items": ranked, "next": first["next"]}
 
 
-def feed_more(token):
+def feed_more(token, scoped=False):
     try:
         page = innertube.search_more(token)
     except Exception as exc:
         return {"error": "Could not load more videos: %s" % exc}
-    return {"items": _personalize(page["items"]), "next": page["next"]}
+    return {"items": _personalize(page["items"], bool(scoped)), "next": page["next"]}
 
 
 def channel(channel_id):
@@ -568,10 +743,28 @@ def channel_more(channel_id, token, name, avatar):
         return {"error": "Could not load more videos: %s" % exc}
 
 
+def _subscription_page():
+    with _subscriptions_lock:
+        pool = _subscriptions["pool"]
+        start = _subscriptions["offset"]
+        page = pool[start:start + SUBSCRIPTIONS_PAGE]
+        _subscriptions["offset"] = start + len(page)
+        return page
+
+
+def _subscriptions_exhausted():
+    with _subscriptions_lock:
+        pending = _subscriptions["offset"] < len(_subscriptions["pool"])
+        streams = _subscriptions["streams"]
+        return not pending and all(stream["done"] for stream in streams.values())
+
+
 def subscriptions_feed():
     channels = userdata.subscriptions()
+    with _subscriptions_lock:
+        _subscriptions.update({"pool": [], "seen": set(), "offset": 0, "streams": {}})
     if not channels:
-        return {"items": [], "channels": []}
+        return {"items": [], "channels": [], "more": False}
 
     def load(entry):
         try:
@@ -584,7 +777,57 @@ def subscriptions_feed():
         groups = list(pool.map(load, channels))
     items = [item for group in groups for item in group]
     items.sort(key=lambda item: item["published"], reverse=True)
-    return {"items": items[:60], "channels": channels}
+    with _subscriptions_lock:
+        for item in items:
+            if item["videoId"] not in _subscriptions["seen"]:
+                _subscriptions["seen"].add(item["videoId"])
+                _subscriptions["pool"].append(item)
+        _subscriptions["streams"] = {
+            entry["channelId"]: {"info": entry, "token": "", "started": False, "done": False}
+            for entry in channels
+        }
+    return {"items": _subscription_page(), "channels": channels, "more": not _subscriptions_exhausted()}
+
+
+def _deep_page(channel_id, stream):
+    info = stream["info"]
+    try:
+        if not stream["started"]:
+            result = innertube.channel(channel_id)
+        elif stream["token"]:
+            result = innertube.channel_more(channel_id, stream["token"], info)
+        else:
+            return None
+    except Exception as exc:
+        _log("deeper feed for %s failed: %s" % (channel_id, exc))
+        return None
+    return result
+
+
+def subscriptions_more():
+    with _subscriptions_lock:
+        has_pending = _subscriptions["offset"] < len(_subscriptions["pool"])
+    if not has_pending:
+        with _subscriptions_lock:
+            active = [(key, stream) for key, stream in _subscriptions["streams"].items() if not stream["done"]]
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            results = list(pool.map(lambda pair: _deep_page(pair[0], pair[1]), active))
+        groups = []
+        with _subscriptions_lock:
+            for (key, stream), result in zip(active, results):
+                if result is None:
+                    stream["done"] = True
+                    continue
+                stream["started"] = True
+                stream["token"] = result.get("next", "")
+                if not stream["token"]:
+                    stream["done"] = True
+                fresh = [item for item in result["items"] if item["videoId"] not in _subscriptions["seen"]]
+                for item in fresh:
+                    _subscriptions["seen"].add(item["videoId"])
+                groups.append(fresh)
+            _subscriptions["pool"].extend(_interleave(groups))
+    return {"items": _subscription_page(), "more": not _subscriptions_exhausted()}
 
 
 def library_state(video_id, channel_id):
@@ -593,7 +836,96 @@ def library_state(video_id, channel_id):
         "rating": userdata.rating(video_id) if video_id else 0,
         "subscribed": userdata.is_subscribed(channel_id) if channel_id else False,
         "downloaded": bool(path),
+        "position": userdata.progress_position(video_id) if video_id else 0,
     }
+
+
+def settings_get():
+    return appsettings.get()
+
+
+def settings_set(key, value):
+    return appsettings.set_value(key, value)
+
+
+def open_url(text):
+    parsed = urls.parse(text)
+    if not parsed:
+        return {"type": "none"}
+    if parsed["type"] == "video":
+        return {"type": "video", "videoId": parsed["id"]}
+    if parsed["type"] == "channel":
+        return {"type": "channel", "channel": {"channelId": parsed["id"], "name": "", "avatar": ""}}
+    try:
+        channel_id = innertube.resolve_channel(parsed["url"])
+    except Exception as exc:
+        return {"error": "Could not open the channel: %s" % exc}
+    return {"type": "channel", "channel": {"channelId": channel_id, "name": "", "avatar": ""}}
+
+
+def video_info(video_id):
+    try:
+        return {"video": innertube.video_details(video_id)}
+    except Exception as exc:
+        return {"error": str(exc)}
+
+
+def history_add(video_id, meta):
+    userdata.history_add(video_id, meta)
+    return {"ok": True}
+
+
+def history_list():
+    return {"items": userdata.history_items()}
+
+
+def history_remove(video_id):
+    userdata.history_remove(video_id)
+    return {"ok": True}
+
+
+def progress_save(video_id, position, duration, meta):
+    userdata.progress_save(video_id, position, duration, meta)
+    return {"ok": True}
+
+
+def progress_clear(video_id):
+    userdata.progress_clear(video_id)
+    return {"ok": True}
+
+
+def continue_list():
+    return {"items": userdata.continue_items()}
+
+
+def playlists_list(video_id=""):
+    return {"items": userdata.playlists_list(video_id)}
+
+
+def playlist_create(name):
+    return {"playlistId": userdata.playlist_create(name)}
+
+
+def playlist_rename(playlist_id, name):
+    return {"name": userdata.playlist_rename(playlist_id, name)}
+
+
+def playlist_delete(playlist_id):
+    userdata.playlist_delete(playlist_id)
+    return {"ok": True}
+
+
+def playlist_toggle(playlist_id, video_id, meta):
+    return {"contains": userdata.playlist_toggle(playlist_id, video_id, meta)}
+
+
+def playlist_remove(playlist_id, video_id):
+    userdata.playlist_remove(playlist_id, video_id)
+    return {"ok": True}
+
+
+def playlist_items(playlist_id):
+    return userdata.playlist_items(playlist_id)
 
 
 def rate(video_id, value, meta):
@@ -642,13 +974,16 @@ def _save_thumbnail(video_id):
         return ""
 
 
-def _download_worker(video_id, meta, height):
+def _download_worker(video_id, meta, height, kind):
     limit = height if height > 0 else 720
-    video_format = (
-        "best[protocol^=http][height<=%d][vcodec!=none][acodec!=none]"
-        "/best[height<=%d][vcodec!=none][acodec!=none]"
-        "/best[vcodec!=none][acodec!=none]"
-    ) % (limit, limit)
+    if kind == "audio":
+        video_format = AUDIO_FORMAT
+    else:
+        video_format = (
+            "best[protocol^=http][height<=%d][vcodec!=none][acodec!=none]"
+            "/best[height<=%d][vcodec!=none][acodec!=none]"
+            "/best[vcodec!=none][acodec!=none]"
+        ) % (limit, limit)
     last = {"percent": -1}
 
     def hook(data):
@@ -691,6 +1026,7 @@ def _download_worker(video_id, meta, height):
             "channelAvatar": meta.get("channelAvatar", ""),
             "duration": meta.get("duration", ""),
             "file": os.path.basename(path),
+            "kind": "audio" if info.get("vcodec") in (None, "none") else "video",
             "thumb": _save_thumbnail(video_id),
             "ts": int(time.time()),
         })
@@ -702,27 +1038,15 @@ def _download_worker(video_id, meta, height):
         _active_downloads.discard(video_id)
 
 
-def download_start(video_id, meta, height):
+def download_start(video_id, meta, height, kind="video"):
     if video_id in _active_downloads:
         return {"started": False}
     _active_downloads.add(video_id)
+    kind = "audio" if kind == "audio" else "video"
     threading.Thread(
-        target=_download_worker, args=(video_id, dict(meta), int(height or 0)), daemon=True
+        target=_download_worker, args=(video_id, dict(meta), int(height or 0), kind), daemon=True
     ).start()
     return {"started": True}
-
-
-def app_info():
-    info = {"name": "YouTouch", "version": "", "description": ""}
-    try:
-        with open(os.path.join(os.path.dirname(_here), "manifest.json"), encoding="utf-8") as handle:
-            data = json.load(handle)
-        info["name"] = data.get("title", info["name"])
-        info["version"] = data.get("version", "")
-        info["description"] = data.get("description", "")
-    except (OSError, ValueError):
-        pass
-    return info
 
 
 def _emit_export(ok, value):

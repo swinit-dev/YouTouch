@@ -19,20 +19,28 @@
 ---
 
 - App ID: `yt.swinit-dev`
-- Version: `0.2.1`
+- Version: `0.3.0`
 - Framework: `ubuntu-touch-24.04-1.x`
 
 ## Features
 
-- Home page with a "For you" mix and category browsing (Music, Gaming, News, Technology, Sports, Science, Cooking, Podcasts), re-ranked by your local likes and dislikes
-- Fast search for videos and channels, opened from the magnifier icon in the header, with endless scrolling
-- Channel pages with subscribe, and a Subscriptions tab with the latest videos from your channels
-- Video player with a draggable seek bar, double-tap to skip 10 seconds, fullscreen, quality and speed settings, like, dislike and download
-- Offline downloads, listed in the Downloads tab
+- Home page with a "For you" mix, built from all your likes and dislikes, and independent category browsing (Music, Gaming, News, Technology, Sports, Science, Cooking, Podcasts)
+- Optional minimal mode: disable the feed and keep only the search bar
+- Fast search for videos and channels with endless scrolling
+- Optional YouTube links in the search bar (video and channel URLs), with a paste button
+- Open YouTube links shared from other apps through the system share menu
+- Channel pages with subscribe, and a Subscriptions tab with the latest videos from your channels, with endless scrolling
+- Video player with a draggable seek bar, double-tap to skip 10 seconds, fullscreen, default and per-video quality, playback speed, repeat, like, dislike, playlists and share (copy link or system share menu)
+- The screen stays on only while a video is actually playing
+- Resume every video where you stopped, plus a Continue watching list
+- Watch history, removable with a swipe
+- Local playlists, kept on your device
+- Offline downloads as video or audio, listed in the Downloads tab and played as Local media
 - Local account: username, picture and interests, stored only on your device
 - Export, import and reset of your local data from Settings
+- Desktop friendly: wide layouts, keyboard shortcuts and responsive resizing
 - No Google account and no API key required
-- Updatable engine: upgrade yt-dlp and QuickJS-NG from the Settings page, without waiting for an app update
+- Updatable engine: upgrade or remove yt-dlp (Stable, Nightly or Master) and QuickJS-NG (any architecture and release) from the Settings page, without waiting for an app update
 
 ## How it works
 
@@ -47,13 +55,29 @@ yt-dlp and QuickJS-NG are not part of the app. When one of them is missing, a "M
 
 Both components can be upgraded at any time from Settings.
 
+### Keyboard shortcuts
+
+| Keys | Action |
+| --- | --- |
+| `Space` or `K` | Play or pause |
+| `Left` and `Right` | Seek 5 seconds back or forward |
+| `J` and `L` | Seek 10 seconds back or forward |
+| `F` and `Esc` | Enter and leave fullscreen |
+| `M` | Mute or unmute |
+| `Ctrl+F` | Search |
+| `Ctrl+1` to `Ctrl+4` | Switch tabs |
+| `Ctrl+,` | Settings |
+| `Alt+Left` | Go back |
+
 ### Where data is stored
 
 | What | Location |
 | --- | --- |
 | yt-dlp | `~/.local/share/yt.swinit-dev/engine/current/` |
 | QuickJS-NG | `~/.local/share/yt.swinit-dev/engine/quickjs/` |
-| Profile, likes, dislikes, subscriptions | `~/.local/share/yt.swinit-dev/user/` |
+| Profile, likes, dislikes, subscriptions, history, playlists, watch progress | `~/.local/share/yt.swinit-dev/user/` |
+| App settings | `~/.local/share/yt.swinit-dev/settings.json` |
+| yt-dlp cache | `~/.cache/yt.swinit-dev/yt-dlp/` |
 | Downloaded videos | `~/.local/share/yt.swinit-dev/user/Downloads/` |
 
 Deleting `~/.local/share/yt.swinit-dev/engine` resets the app to its first-launch state.
@@ -70,7 +94,9 @@ YouTouch has no YouTube accounts, no analytics and no telemetry. The local accou
 
 - YouTube changes its protections often. If a video stops playing, upgrade yt-dlp and QuickJS-NG from Settings first.
 - Some videos may fail to resolve (restricted, region-locked, or affected by YouTube changes).
-- Background audio and watch history are not implemented yet.
+- Background audio is not implemented yet.
+- ARMHF builds are provided without testing on a physical device.
+- Playback speed depends on media-hub support for `playbackRate` on your system image.
 - Available video qualities depend on what YouTube offers without a login; some videos only have one.
 
 ## Building
@@ -81,6 +107,13 @@ Requirements: [Clickable](https://clickable-ut.dev/) and Docker.
 clickable build --arch arm64
 clickable install
 clickable log
+```
+
+Supported architectures: `arm64`, `armhf` and `amd64` (a `.click` package for Lomiri desktops).
+
+```
+clickable build --arch armhf
+clickable build --arch amd64
 ```
 
 Other useful commands:
@@ -98,9 +131,11 @@ The app can optionally embed a copy of yt-dlp by placing the official `yt-dlp` z
 ```
 .
 ├── CMakeLists.txt
+├── CONTRIBUTING.md
 ├── clickable.yaml
 ├── manifest.json.in
 ├── yt.swinit-dev.apparmor
+├── yt.swinit-dev.content-hub.json
 ├── yt.swinit-dev.desktop
 ├── assets/
 │   ├── banner.svg
@@ -111,10 +146,12 @@ The app can optionally embed a copy of yt-dlp by placing the official `yt-dlp` z
 │   ├── components/
 │   └── pages/
 └── src/
+    ├── appsettings.py
     ├── backend.py
     ├── frontends.py
     ├── innertube.py
     ├── models.py
+    ├── urls.py
     ├── userdata.py
     └── vendor/
 ```
@@ -134,3 +171,7 @@ YouTouch is an independent project and is not affiliated with, endorsed by or sp
 ## License
 
 See the [LICENSE](/LICENSE) file.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -71,7 +71,8 @@ Item {
                 channelAvatar: model.channelAvatar,
                 thumbnail: model.thumbnail,
                 duration: model.duration,
-                localFile: model.file
+                localFile: model.file,
+                localKind: model.kind
             })
 
             ListItemLayout {
@@ -96,7 +97,7 @@ Item {
         anchors.centerIn: parent
         width: parent.width - units.gu(4)
         visible: downloads.count === 0
-        text: "No downloads yet. Open a video and tap Download to watch it offline."
+        text: "No downloads yet. Open a video and tap Download to save it as video or audio."
         wrapMode: Text.WordWrap
         horizontalAlignment: Text.AlignHCenter
     }
