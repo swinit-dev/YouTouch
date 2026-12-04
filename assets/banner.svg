@@ -1,14 +1,68 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="500" viewBox="0 0 270.93333 132.29167">
-  <defs>
-    <linearGradient id="g" x1="77.22" y1="20.52" x2="565.38" y2="266.76" gradientUnits="userSpaceOnUse" gradientTransform="matrix(1.0040351 0 0 1.0040351 1.5484685 -.54218153)">
-      <stop offset="0" stop-color="red"/>
-      <stop offset="1"/>
+<svg
+   width="1024"
+   height="500"
+   viewBox="0 0 270.93333 132.29167"
+   version="1.1"
+   id="svg3"
+   sodipodi:docname="banner.svg"
+   inkscape:version="1.4 (e7c3feb100, 2024-10-09)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview3"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="0.56640625"
+     inkscape:cx="483.75172"
+     inkscape:cy="287.77931"
+     inkscape:window-width="1245"
+     inkscape:window-height="768"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="0"
+     inkscape:current-layer="svg3" />
+  <defs
+     id="defs2">
+    <linearGradient
+       id="g"
+       x1="74.893753"
+       y1="67.97541"
+       x2="617.48792"
+       y2="64.841896"
+       gradientUnits="userSpaceOnUse"
+       gradientTransform="matrix(1.0040351 0 0 1.0040351 1.5484685 -.54218153)">
+      <stop
+         offset="0"
+         stop-color="red"
+         id="stop1" />
+      <stop
+         offset="1"
+         id="stop2" />
     </linearGradient>
   </defs>
-  <rect width="272.17383" height="132.29167" x="-.62024742" fill="url(#g)"/>
-  <g transform="matrix(.52200938 0 0 .52200938 -13.77216 -1.7153856)">
-    <polygon points="216 133 78 52 78 214"/>
-    <polygon points="210 127 72 46 72 208" fill="#fff"/>
-  </g>
+  <rect
+     width="272.17383"
+     height="132.29167"
+     x="-.62024742"
+     fill="url(#g)"
+     id="rect2"
+     style="fill:url(#g)" />
+  <path
+     d="M 40.097187,104.10202 V 75.062385 Q 32.88951,63.885263 26.517508,53.021518 20.145503,42.157772 14.504711,31.711862 h 11.908338 q 3.969446,8.565646 8.87902,17.444669 4.909578,8.774563 10.132532,16.922372 5.118497,-8.147809 10.028074,-16.922372 4.909577,-8.879023 8.983482,-17.444669 H 75.717739 Q 70.076948,42.157772 63.704944,53.021518 57.332938,63.780804 50.22972,74.853468 V 104.10202 Z M 93.789116,49.783286 h 20.578454 v 8.147808 H 93.789116 v 25.07018 q 0,4.073905 0.626757,6.789842 0.626755,2.611477 1.880257,4.178364 1.253512,1.462427 3.133778,2.089183 1.880262,0.626756 4.387282,0.626756 4.38729,0 6.99877,-0.940134 2.71594,-1.044596 3.76054,-1.462426 l 1.88025,8.043351 q -1.46243,0.73121 -5.1185,1.77581 -3.65606,1.14905 -8.35673,1.14905 -5.536331,0 -9.192404,-1.35798 -3.551608,-1.46243 -5.745249,-4.282816 -2.193641,-2.820401 -3.133773,-6.894304 -0.835673,-4.178363 -0.835673,-9.610236 V 34.636716 l 9.714695,-1.671345 z"
+     id="path3"
+     style="font-size:50.8px;font-family:Ubuntu;-inkscape-font-specification:Ubuntu;fill:#000000;fill-opacity:0.353093;stroke-width:0.350374"
+     aria-label="Yt" />
+  <path
+     d="M 35.893049,101.76639 V 72.726753 Q 28.685372,61.549631 22.31337,50.685886 15.941365,39.82214 10.300573,29.37623 h 11.908338 q 3.969446,8.565646 8.87902,17.444669 4.909578,8.774563 10.132532,16.922372 5.118497,-8.147809 10.028074,-16.922372 4.909577,-8.879023 8.983482,-17.444669 H 71.513601 Q 65.87281,39.82214 59.500806,50.685886 53.1288,61.445172 46.025582,72.517836 V 101.76639 Z M 89.584978,47.447654 h 20.578452 v 8.147808 H 89.584978 v 25.07018 q 0,4.073905 0.626757,6.789842 0.626755,2.611477 1.880257,4.178364 1.253512,1.462427 3.133778,2.089183 1.880259,0.626756 4.387279,0.626756 4.387291,0 6.998771,-0.940134 2.71594,-1.044596 3.76054,-1.462426 l 1.88025,8.043352 q -1.46243,0.731211 -5.1185,1.775811 -3.65606,1.14905 -8.356732,1.14905 -5.536327,0 -9.1924,-1.35798 -3.551608,-1.46243 -5.745249,-4.282818 -2.193641,-2.820401 -3.133773,-6.894304 -0.835673,-4.178363 -0.835673,-9.610236 V 32.301084 l 9.714695,-1.671345 z"
+     id="text3"
+     style="font-size:50.8px;font-family:Ubuntu;-inkscape-font-specification:Ubuntu;fill:#ffffff;stroke-width:0.350374"
+     aria-label="Yt" />
 </svg>
