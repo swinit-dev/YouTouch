@@ -1,13 +1,6 @@
 /build/
 .clickable/
 /obj-*/
-/debian/.debhelper/
-/debian/debhelper-build-stamp
-/debian/files
-/debian/*.debhelper.log
-/debian/*.substvars
-/debian/lomiri-info-app/
-*.deb
 *.buildinfo
 *.changes
 CMakeCache.txt
