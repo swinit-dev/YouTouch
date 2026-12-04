@@ -88,7 +88,7 @@ Page {
 
     Shortcut {
         sequence: "F"
-        enabled: page.active
+        enabled: page.active && !page.audioOnly
         onActivated: page.setFullscreen(!page.fullscreen)
     }
 
@@ -565,6 +565,7 @@ Page {
                 Video {
                     id: player
                     anchors.fill: parent
+                    visible: !page.audioOnly
                     fillMode: VideoOutput.PreserveAspectFit
 
                     onStatusChanged: {
@@ -715,6 +716,7 @@ Page {
                         }
 
                         ControlButton {
+                            visible: !page.audioOnly
                             iconName: page.fullscreen ? "view-restore" : "view-fullscreen"
                             onClicked: page.setFullscreen(!page.fullscreen)
                         }

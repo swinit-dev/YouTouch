@@ -38,8 +38,11 @@ URL_CACHE_TTL = 5400
 URL_CACHE_LIMIT = 40
 SUBSCRIPTIONS_PAGE = 20
 AUDIO_FORMAT = (
-    "bestaudio[protocol^=http][ext=m4a]/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]"
-    "/bestaudio/worst[vcodec!=none][acodec!=none]"
+    "bestaudio[ext=m4a][protocol^=http][protocol!*=m3u8][protocol!*=dash]"
+    "/bestaudio[acodec^=mp4a][protocol^=http][protocol!*=m3u8][protocol!*=dash]"
+    "/bestaudio[ext=m4a]"
+    "/bestaudio[acodec^=mp4a]"
+    "/bestaudio"
 )
 USER_AGENT = "YouTouch/0.1"
 STREAM_FORMAT = (
@@ -978,6 +981,19 @@ def _save_thumbnail(video_id):
         return ""
 
 
+def _normalize_audio(path):
+    try:
+        with open(path, "rb") as handle:
+            head = handle.read(12)
+    except OSError:
+        return path
+    if head[:1] == b"G" and head[4:8] not in (b"ftyp", b"styp", b"moof"):
+        renamed = os.path.splitext(path)[0] + ".ts"
+        os.replace(path, renamed)
+        return renamed
+    return path
+
+
 def _download_worker(video_id, meta, height, kind):
     limit = height if height > 0 else 720
     if kind == "audio":
@@ -1023,6 +1039,11 @@ def _download_worker(video_id, meta, height, kind):
             path = ydl.prepare_filename(info)
         if not os.path.isfile(path):
             raise ValueError("The downloaded file was not found")
+        if kind == "audio":
+            if info.get("vcodec") not in (None, "none"):
+                os.remove(path)
+                raise ValueError("No audio-only format is available for this video")
+            path = _normalize_audio(path)
         userdata.downloads_record(video_id, {
             "title": meta.get("title") or info.get("title") or "",
             "channel": meta.get("channel") or info.get("uploader") or "",
@@ -1030,14 +1051,17 @@ def _download_worker(video_id, meta, height, kind):
             "channelAvatar": meta.get("channelAvatar", ""),
             "duration": meta.get("duration", ""),
             "file": os.path.basename(path),
-            "kind": "audio" if info.get("vcodec") in (None, "none") else "video",
+            "kind": kind,
             "thumb": _save_thumbnail(video_id),
             "ts": int(time.time()),
         })
         _emit(video_id, "done", 100.0)
     except Exception as exc:
         _log("download failed for %s: %s" % (video_id, exc))
-        _emit(video_id, "error", 0.0, str(exc))
+        message = str(exc)
+        if "Requested format is not available" in message and kind == "audio":
+            message = "No audio-only format is available for this video"
+        _emit(video_id, "error", 0.0, message)
     finally:
         _active_downloads.discard(video_id)
 

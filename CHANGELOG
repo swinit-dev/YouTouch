@@ -1,3 +1,8 @@
+0.3.2 (2026-12-04)
+- Fixed audio downloads saving a broken video file. Audio is now saved as a real audio-only file (M4A)
+- The Player now shows only the thumbnail for downloaded audio, with no video area
+- Added the missing icon to the Video button in the download popup
+
 0.3.1 (2026-12-04)
 - Fixed the branch and architecture selected in Settings being reset to Stable and ARM64 when leaving and returning to the page
 
