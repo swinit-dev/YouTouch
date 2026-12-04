@@ -1,3 +1,6 @@
+0.3.0 (2026-12-04)
+*TBA*
+
 0.2.1 (2026-12-03)
 - Removed custom icons (using now the native Lomiri icons)
 - Updated framework to 24.04-1.x
