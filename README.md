@@ -35,7 +35,7 @@
 - Resume every video where you stopped, plus a Continue watching list
 - Watch history, removable with a swipe
 - Local playlists, kept on your device
-- Offline downloads as video or audio, listed in the Downloads tab and played as Local media
+- Offline downloads as video or audio (M4A, extracted without re-encoding), listed in the Downloads tab and played as Local media
 - Local account: username, picture and interests, stored only on your device
 - Export, import and reset of your local data from Settings
 - Desktop friendly: wide layouts, keyboard shortcuts and responsive resizing
@@ -147,6 +147,7 @@ The app can optionally embed a copy of yt-dlp by placing the official `yt-dlp` z
 │   └── pages/
 └── src/
     ├── appsettings.py
+    ├── audio.py
     ├── backend.py
     ├── frontends.py
     ├── innertube.py

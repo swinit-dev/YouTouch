@@ -17,8 +17,10 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 
 import appsettings
+import audio
 import frontends
 import innertube
+import models
 import urls
 import userdata
 
@@ -37,12 +39,19 @@ ARCHITECTURES = (("arm64", "ARM64"), ("amd64", "AMD64"), ("armhf", "ARMHF"))
 URL_CACHE_TTL = 5400
 URL_CACHE_LIMIT = 40
 SUBSCRIPTIONS_PAGE = 20
+CHANNEL_PAGE = 30
+UPLOAD_PLAYLISTS = ("UULF", "UU")
 AUDIO_FORMAT = (
     "bestaudio[ext=m4a][protocol^=http][protocol!*=m3u8][protocol!*=dash]"
     "/bestaudio[acodec^=mp4a][protocol^=http][protocol!*=m3u8][protocol!*=dash]"
     "/bestaudio[ext=m4a]"
     "/bestaudio[acodec^=mp4a]"
     "/bestaudio"
+)
+AUDIO_SOURCE_FORMAT = (
+    "best[height<=360][protocol^=http][vcodec!=none][acodec!=none]"
+    "/best[height<=360][vcodec!=none][acodec!=none]"
+    "/worst[vcodec!=none][acodec!=none]"
 )
 USER_AGENT = "YouTouch/0.1"
 STREAM_FORMAT = (
@@ -731,16 +740,79 @@ def feed_more(token, scoped=False):
     return {"items": _personalize(page["items"], bool(scoped)), "next": page["next"]}
 
 
+def _clock(seconds):
+    total = int(seconds or 0)
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    if hours:
+        return "%d:%02d:%02d" % (hours, minutes, secs)
+    return "%d:%02d" % (minutes, secs)
+
+
+def _compact(number):
+    number = int(number or 0)
+    for limit, suffix in ((1000000000, "B"), (1000000, "M"), (1000, "K")):
+        if number >= limit:
+            value = number / float(limit)
+            return ("%.1f" % value).rstrip("0").rstrip(".") + suffix
+    return str(number)
+
+
+def _flat_item(entry, info):
+    views = entry.get("view_count")
+    return models.video_item(
+        entry["id"],
+        title=entry.get("title") or "",
+        channel=info.get("name") or entry.get("channel") or entry.get("uploader") or "",
+        channel_id=info.get("channelId", ""),
+        avatar=info.get("avatar", ""),
+        duration=_clock(entry["duration"]) if entry.get("duration") else "",
+        meta="%s views" % _compact(views) if views else "",
+    )
+
+
+def _channel_uploads(channel_id, offset, info):
+    if not channel_id.startswith("UC") or not _ensure_loaded():
+        return {"items": [], "next": ""}
+    entries = []
+    for prefix in UPLOAD_PLAYLISTS:
+        options = _ydl_options(STREAM_FORMAT)
+        options.update({
+            "extract_flat": "in_playlist",
+            "noplaylist": False,
+            "playlist_items": "%d-%d" % (offset + 1, offset + CHANNEL_PAGE),
+        })
+        try:
+            with _ytdlp.YoutubeDL(options) as ydl:
+                data = ydl.extract_info(
+                    "https://www.youtube.com/playlist?list=" + prefix + channel_id[2:], download=False
+                )
+        except Exception as exc:
+            _log("uploads page failed (%s): %s" % (prefix, exc))
+            continue
+        entries = [entry for entry in (data.get("entries") or []) if entry and entry.get("id")]
+        if entries:
+            break
+    items = [_flat_item(entry, info) for entry in entries]
+    following = "ytdlp:%d" % (offset + len(entries)) if len(entries) >= CHANNEL_PAGE else ""
+    return {"items": items, "next": following}
+
+
 def channel(channel_id):
     try:
-        return innertube.channel(channel_id)
+        result = innertube.channel(channel_id)
     except Exception as exc:
         return {"error": "Could not load the channel: %s" % exc}
+    if not result["next"]:
+        result["next"] = "ytdlp:%d" % len(result["items"])
+    return result
 
 
 def channel_more(channel_id, token, name, avatar):
     info = {"channelId": channel_id, "name": name, "avatar": avatar}
     try:
+        if token.startswith("ytdlp:"):
+            return _channel_uploads(channel_id, int(token[6:]), info)
         return innertube.channel_more(channel_id, token, info)
     except Exception as exc:
         return {"error": "Could not load more videos: %s" % exc}
@@ -994,11 +1066,51 @@ def _normalize_audio(path):
     return path
 
 
+def _download_file(video_id, video_format, hook):
+    options = _ydl_options(video_format)
+    options.update({
+        "outtmpl": os.path.join(userdata.downloads_dir(), video_id + ".%(ext)s"),
+        "progress_hooks": [hook],
+        "noprogress": True,
+        "overwrites": True,
+        "fixup": "never",
+    })
+    with _ytdlp.YoutubeDL(options) as ydl:
+        info = ydl.extract_info("https://www.youtube.com/watch?v=" + video_id, download=True)
+        path = ydl.prepare_filename(info)
+    if not os.path.isfile(path):
+        raise ValueError("The downloaded file was not found")
+    return path, info
+
+
+def _audio_from_source(video_id, hook):
+    path, _ = _download_file(video_id, AUDIO_SOURCE_FORMAT, hook)
+    _emit(video_id, "downloading", 99.0)
+    base = os.path.join(userdata.downloads_dir(), video_id)
+    try:
+        return audio.extract(path, base)
+    except audio.AudioError as exc:
+        raise ValueError("Could not extract the audio from this video: %s" % exc)
+    finally:
+        if os.path.exists(path):
+            os.remove(path)
+
+
+def _download_audio(video_id, hook):
+    try:
+        path, _ = _download_file(video_id, AUDIO_FORMAT, hook)
+        return _normalize_audio(path)
+    except Exception as exc:
+        if "Requested format is not available" not in str(exc):
+            raise
+    _log("no audio-only format for %s, extracting the audio from a video stream" % video_id)
+    return _audio_from_source(video_id, hook)
+
+
 def _download_worker(video_id, meta, height, kind):
     limit = height if height > 0 else 720
-    if kind == "audio":
-        video_format = AUDIO_FORMAT
-    else:
+    video_format = ""
+    if kind != "audio":
         video_format = (
             "best[protocol^=http][height<=%d][vcodec!=none][acodec!=none]"
             "/best[height<=%d][vcodec!=none][acodec!=none]"
@@ -1026,24 +1138,11 @@ def _download_worker(video_id, meta, height, kind):
         _emit(video_id, "downloading", 0.0)
         if not _ensure_loaded():
             raise ValueError("The yt-dlp engine could not load: %s" % _load_error)
-        options = _ydl_options(video_format)
-        options.update({
-            "outtmpl": os.path.join(userdata.downloads_dir(), video_id + ".%(ext)s"),
-            "progress_hooks": [hook],
-            "noprogress": True,
-            "overwrites": True,
-            "fixup": "never",
-        })
-        with _ytdlp.YoutubeDL(options) as ydl:
-            info = ydl.extract_info("https://www.youtube.com/watch?v=" + video_id, download=True)
-            path = ydl.prepare_filename(info)
-        if not os.path.isfile(path):
-            raise ValueError("The downloaded file was not found")
         if kind == "audio":
-            if info.get("vcodec") not in (None, "none"):
-                os.remove(path)
-                raise ValueError("No audio-only format is available for this video")
-            path = _normalize_audio(path)
+            path = _download_audio(video_id, hook)
+            info = {}
+        else:
+            path, info = _download_file(video_id, video_format, hook)
         userdata.downloads_record(video_id, {
             "title": meta.get("title") or info.get("title") or "",
             "channel": meta.get("channel") or info.get("uploader") or "",
@@ -1058,10 +1157,7 @@ def _download_worker(video_id, meta, height, kind):
         _emit(video_id, "done", 100.0)
     except Exception as exc:
         _log("download failed for %s: %s" % (video_id, exc))
-        message = str(exc)
-        if "Requested format is not available" in message and kind == "audio":
-            message = "No audio-only format is available for this video"
-        _emit(video_id, "error", 0.0, message)
+        _emit(video_id, "error", 0.0, str(exc))
     finally:
         _active_downloads.discard(video_id)
 
