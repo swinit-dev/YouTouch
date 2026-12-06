@@ -7,6 +7,7 @@ Item {
     property var app
     property bool active: false
     property bool dirty: true
+    property bool refreshing: false
 
     ListModel {
         id: downloads
@@ -15,6 +16,7 @@ Item {
     function reload() {
         tab.dirty = false;
         tab.app.py.call("backend.downloads_list", [], function(reply) {
+            tab.refreshing = false;
             downloads.clear();
             for (var i = 0; i < reply.items.length; i++) {
                 downloads.append(reply.items[i]);
@@ -49,6 +51,14 @@ Item {
         anchors.fill: parent
         clip: true
         model: downloads
+
+        PullToRefresh {
+            refreshing: tab.refreshing
+            onRefresh: {
+                tab.refreshing = true;
+                tab.reload();
+            }
+        }
 
         delegate: ListItem {
             height: layout.height + (divider.visible ? divider.height : 0)

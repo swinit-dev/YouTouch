@@ -5,7 +5,9 @@ ListView {
     id: list
     property var app
     property bool loadingMore: false
+    property bool refreshing: false
     signal endReached()
+    signal refreshRequested()
     clip: true
 
     function checkEnd() {
@@ -16,6 +18,16 @@ ListView {
 
     onContentYChanged: list.checkEnd()
     onCountChanged: list.checkEnd()
+    onLoadingMoreChanged: {
+        if (!list.loadingMore) {
+            list.checkEnd();
+        }
+    }
+
+    PullToRefresh {
+        refreshing: list.refreshing
+        onRefresh: list.refreshRequested()
+    }
 
     footer: Item {
         width: list.width

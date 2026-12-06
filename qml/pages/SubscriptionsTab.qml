@@ -8,6 +8,7 @@ Item {
     property bool active: false
     property bool dirty: true
     property bool busy: false
+    property bool refreshing: false
     property bool loadingMore: false
     property bool hasMore: false
     property int requestCounter: 0
@@ -52,6 +53,7 @@ Item {
                 return;
             }
             tab.busy = false;
+            tab.refreshing = false;
             results.clear();
             channels.clear();
             if (reply.error) {
@@ -145,12 +147,17 @@ Item {
         app: tab.app
         model: results
         loadingMore: tab.loadingMore
+        refreshing: tab.refreshing
         onEndReached: tab.loadMore()
+        onRefreshRequested: {
+            tab.refreshing = true;
+            tab.reload();
+        }
     }
 
     ActivityIndicator {
         anchors.centerIn: parent
-        running: tab.busy
+        running: tab.busy && !tab.refreshing
     }
 
     Label {

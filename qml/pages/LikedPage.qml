@@ -15,11 +15,19 @@ Page {
         id: results
     }
 
-    Component.onCompleted: page.app.py.call("backend.likes_list", [], function(reply) {
-        for (var i = 0; i < reply.items.length; i++) {
-            results.append(reply.items[i]);
-        }
-    })
+    property bool refreshing: false
+
+    function reload() {
+        page.app.py.call("backend.likes_list", [], function(reply) {
+            page.refreshing = false;
+            results.clear();
+            for (var i = 0; i < reply.items.length; i++) {
+                results.append(reply.items[i]);
+            }
+        });
+    }
+
+    Component.onCompleted: page.reload()
 
     VideoListView {
         anchors {
@@ -30,6 +38,11 @@ Page {
         }
         app: page.app
         model: results
+        refreshing: page.refreshing
+        onRefreshRequested: {
+            page.refreshing = true;
+            page.reload();
+        }
     }
 
     Label {

@@ -7,8 +7,10 @@ Item {
     property var model
     property bool loadingMore: false
     property bool removable: false
+    property bool refreshing: false
     readonly property int columns: root.width >= units.gu(80) ? Math.max(2, Math.floor(root.width / units.gu(38))) : 1
     signal endReached()
+    signal refreshRequested()
     signal removeRequested(string videoId, int index)
 
     function openItem(video) {
@@ -36,6 +38,20 @@ Item {
 
             onContentYChanged: list.checkEnd()
             onCountChanged: list.checkEnd()
+
+            Connections {
+                target: root
+                onLoadingMoreChanged: {
+                    if (!root.loadingMore) {
+                        list.checkEnd();
+                    }
+                }
+            }
+
+            PullToRefresh {
+                refreshing: root.refreshing
+                onRefresh: root.refreshRequested()
+            }
 
             footer: Item {
                 width: list.width
@@ -112,6 +128,20 @@ Item {
 
             onContentYChanged: grid.checkEnd()
             onCountChanged: grid.checkEnd()
+
+            Connections {
+                target: root
+                onLoadingMoreChanged: {
+                    if (!root.loadingMore) {
+                        grid.checkEnd();
+                    }
+                }
+            }
+
+            PullToRefresh {
+                refreshing: root.refreshing
+                onRefresh: root.refreshRequested()
+            }
 
             footer: Item {
                 width: grid.width

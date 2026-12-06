@@ -8,6 +8,7 @@ Page {
     property var app
     property string playlistId
     property string name: ""
+    property bool refreshing: false
     property bool visibleNow: page.active
 
     header: PageHeader {
@@ -28,6 +29,7 @@ Page {
 
     function reload() {
         page.app.py.call("backend.playlist_items", [page.playlistId], function(reply) {
+            page.refreshing = false;
             results.clear();
             page.name = reply.name;
             for (var i = 0; i < reply.items.length; i++) {
@@ -66,6 +68,11 @@ Page {
         app: page.app
         model: results
         removable: true
+        refreshing: page.refreshing
+        onRefreshRequested: {
+            page.refreshing = true;
+            page.reload();
+        }
         onRemoveRequested: {
             page.app.py.call("backend.playlist_remove", [page.playlistId, videoId], function(reply) {
                 results.remove(index);
