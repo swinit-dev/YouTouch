@@ -7,6 +7,7 @@ Item {
     property bool autoFocus: false
     property string kind: "video"
     property bool busy: false
+    property bool refreshing: false
     property bool loadingMore: false
     property string errorText: ""
     property string nextToken: ""
@@ -29,6 +30,7 @@ Item {
     function append(items, kind) {
         var model = kind === "channel" ? channelResults : videoResults;
         var seen = view.seen;
+        var added = 0;
         for (var i = 0; i < items.length; i++) {
             var key = kind === "channel" ? items[i].channelId : items[i].videoId;
             if (seen[key]) {
@@ -36,8 +38,19 @@ Item {
             }
             seen[key] = true;
             model.append(items[i]);
+            added = added + 1;
         }
         view.seen = seen;
+        return added;
+    }
+
+    function refresh() {
+        if (view.lastQuery === "" || view.busy) {
+            view.refreshing = false;
+            return;
+        }
+        view.refreshing = true;
+        view.start();
     }
 
     function start() {
@@ -58,6 +71,7 @@ Item {
                 return;
             }
             view.busy = false;
+            view.refreshing = false;
             if (reply.error) {
                 view.errorText = reply.error;
                 return;
@@ -130,8 +144,11 @@ Item {
                 view.nextToken = "";
                 return;
             }
-            view.append(reply.items, kind);
+            var added = view.append(reply.items, kind);
             view.nextToken = reply.next;
+            if (added === 0) {
+                view.loadMore();
+            }
         });
     }
 
@@ -232,7 +249,9 @@ Item {
         app: view.app
         model: videoResults
         loadingMore: view.loadingMore
+        refreshing: view.refreshing
         onEndReached: view.loadMore()
+        onRefreshRequested: view.refresh()
     }
 
     ChannelListView {
@@ -247,12 +266,14 @@ Item {
         app: view.app
         model: channelResults
         loadingMore: view.loadingMore
+        refreshing: view.refreshing
         onEndReached: view.loadMore()
+        onRefreshRequested: view.refresh()
     }
 
     ActivityIndicator {
         anchors.centerIn: parent
-        running: view.busy
+        running: view.busy && !view.refreshing
     }
 
     Label {

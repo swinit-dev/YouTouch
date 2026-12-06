@@ -6,6 +6,7 @@ import "../components"
 Page {
     id: page
     property var app
+    property bool refreshing: false
     property bool refreshOnShow: page.active
 
     header: PageHeader {
@@ -26,6 +27,7 @@ Page {
 
     function reload() {
         page.app.py.call("backend.playlists_list", [""], function(reply) {
+            page.refreshing = false;
             playlists.clear();
             for (var i = 0; i < reply.items.length; i++) {
                 playlists.append(reply.items[i]);
@@ -72,6 +74,14 @@ Page {
         }
         clip: true
         model: playlists
+
+        PullToRefresh {
+            refreshing: page.refreshing
+            onRefresh: {
+                page.refreshing = true;
+                page.reload();
+            }
+        }
 
         delegate: ListItem {
             height: layout.height + (divider.visible ? divider.height : 0)

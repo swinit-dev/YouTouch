@@ -12,7 +12,7 @@ Dialog {
 
     Button {
         text: dialog.videoLabel
-        iconName: "camera-video"
+        iconName: "stock_video"
         color: theme.palette.normal.positive
         onClicked: {
             dialog.chosen("video");

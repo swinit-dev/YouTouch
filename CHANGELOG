@@ -1,3 +1,11 @@
+0.3.2 (2026-12-06)
+- Fixed audio downloads saving a broken video file. Audio is now saved as a real audio-only file (M4A)
+- When YouTube offers no audio-only stream, the app downloads a small video and extracts its audio track, without re-encoding and without needing ffmpeg
+- The Player now shows only the thumbnail for downloaded audio, with no video area
+- Added the missing icon to the Video button in the download popup
+- Pull to refresh (the native Lomiri one) in Home, Subscriptions, Downloads, Search, channel pages, Liked videos, History, Continue watching and playlists
+- Fixed channel pages (and search) stopping at the end of the list instead of loading more videos
+
 0.3.1 (2026-12-04)
 - Fixed the branch and architecture selected in Settings being reset to Stable and ARM64 when leaving and returning to the page
 

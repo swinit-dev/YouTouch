@@ -12,6 +12,7 @@ Page {
     property string subscribers: ""
     property bool subscribed: false
     property bool busy: true
+    property bool refreshing: false
     property bool loadingMore: false
     property string errorText: ""
     property string nextToken: ""
@@ -28,14 +29,17 @@ Page {
 
     function append(items) {
         var seen = page.seen;
+        var added = 0;
         for (var i = 0; i < items.length; i++) {
             if (seen[items[i].videoId]) {
                 continue;
             }
             seen[items[i].videoId] = true;
             results.append(items[i]);
+            added = added + 1;
         }
         page.seen = seen;
+        return added;
     }
 
     function toggleSubscription() {
@@ -56,19 +60,27 @@ Page {
                 page.nextToken = "";
                 return;
             }
-            page.append(reply.items);
+            var added = page.append(reply.items);
             page.nextToken = reply.next;
+            if (added === 0) {
+                page.loadMore();
+            }
         });
     }
 
-    Component.onCompleted: {
+    function reload() {
+        page.busy = true;
+        page.errorText = "";
         page.app.py.call("backend.library_state", ["", page.channel.channelId], function(state) {
             page.subscribed = state.subscribed;
         });
         page.app.py.call("backend.channel", [page.channel.channelId], function(reply) {
             page.busy = false;
+            page.refreshing = false;
             if (reply.error) {
-                page.errorText = reply.error;
+                if (results.count === 0) {
+                    page.errorText = reply.error;
+                }
                 return;
             }
             if (reply.info.name !== "") {
@@ -78,10 +90,14 @@ Page {
                 page.avatar = reply.info.avatar;
             }
             page.subscribers = reply.info.subscribers;
+            results.clear();
+            page.seen = ({});
             page.append(reply.items);
             page.nextToken = reply.next;
         });
     }
+
+    Component.onCompleted: page.reload()
 
     Item {
         id: info
@@ -145,12 +161,21 @@ Page {
         app: page.app
         model: results
         loadingMore: page.loadingMore
+        refreshing: page.refreshing
         onEndReached: page.loadMore()
+        onRefreshRequested: {
+            if (page.busy) {
+                page.refreshing = false;
+                return;
+            }
+            page.refreshing = true;
+            page.reload();
+        }
     }
 
     ActivityIndicator {
         anchors.centerIn: parent
-        running: page.busy
+        running: page.busy && !page.refreshing && results.count === 0
     }
 
     Label {

@@ -6,6 +6,7 @@ Item {
     id: tab
     property var app
     property bool busy: false
+    property bool refreshing: false
     property bool loadingMore: false
     property string errorText: ""
     property string nextToken: ""
@@ -26,7 +27,7 @@ Item {
             return;
         }
         tab.buildChips();
-        tab.loadChip(0);
+        tab.loadChip(0, false);
     }
 
     ListModel {
@@ -58,23 +59,41 @@ Item {
         tab.seen = seen;
     }
 
-    function loadChip(index) {
+    function refresh() {
+        if (tab.selected < 0 || tab.busy) {
+            tab.refreshing = false;
+            return;
+        }
+        tab.refreshing = true;
+        tab.loadChip(tab.selected, true);
+    }
+
+    function loadChip(index, soft) {
         tab.selected = index;
         tab.busy = true;
         tab.errorText = "";
-        tab.nextToken = "";
-        tab.seen = ({});
         tab.requestCounter = tab.requestCounter + 1;
         var current = tab.requestCounter;
-        results.clear();
+        if (!soft) {
+            tab.nextToken = "";
+            tab.seen = ({});
+            results.clear();
+        }
         tab.app.py.call("backend.feed", [tab.chips[index].query], function(reply) {
             if (current !== tab.requestCounter) {
                 return;
             }
             tab.busy = false;
+            tab.refreshing = false;
             if (reply.error) {
-                tab.errorText = reply.error;
+                if (!soft) {
+                    tab.errorText = reply.error;
+                }
                 return;
+            }
+            if (soft) {
+                tab.seen = ({});
+                results.clear();
             }
             tab.append(reply.items);
             tab.nextToken = reply.next;
@@ -186,12 +205,14 @@ Item {
         app: tab.app
         model: results
         loadingMore: tab.loadingMore
+        refreshing: tab.refreshing
         onEndReached: tab.loadMore()
+        onRefreshRequested: tab.refresh()
     }
 
     ActivityIndicator {
         anchors.centerIn: parent
-        running: tab.busy && tab.feedOn
+        running: tab.busy && tab.feedOn && !tab.refreshing
     }
 
     Label {
