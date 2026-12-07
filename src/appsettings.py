@@ -6,6 +6,8 @@ QUALITIES = (0, 144, 240, 360, 480, 720, 1080)
 CHANNELS = ("stable", "nightly", "master")
 ARCHITECTURES = ("", "arm64", "amd64", "armhf")
 
+SCHEMA = 2
+
 DEFAULTS = {
     "defaultQuality": 0,
     "searchUrls": False,
@@ -49,7 +51,10 @@ def _load():
     except (OSError, ValueError):
         return data
     if isinstance(stored, dict):
+        migrated = stored.get("schema", 1) >= SCHEMA
         for key, value in stored.items():
+            if not migrated and key in ("ytdlpChannel", "quickjsArch", "quickjsRelease"):
+                continue
             if _valid(key, value):
                 data[key] = value
     return data
@@ -72,6 +77,6 @@ def set_value(key, value):
             _cache[key] = value
             temporary = _path + ".tmp"
             with open(temporary, "w", encoding="utf-8") as handle:
-                json.dump(_cache, handle, indent=2)
+                json.dump(dict(_cache, schema=SCHEMA), handle, indent=2)
             os.replace(temporary, _path)
         return dict(_cache)

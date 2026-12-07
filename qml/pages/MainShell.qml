@@ -5,9 +5,10 @@ import "../components"
 
 Page {
     id: shell
+    objectName: "mainShell"
     property var app
     property int current: 0
-    property var titles: ["YouTouch", "Subscriptions", "Downloads", "Me"]
+    property var titles: ["YouTouch", "Subscriptions", "Shorts", "Me"]
 
     header: PageHeader {
         id: header
@@ -77,9 +78,9 @@ Page {
             active: shell.current === 1
         }
 
-        DownloadsTab {
+        ShortsTab {
             app: shell.app
-            active: shell.current === 2
+            active: shell.current === 2 && shell.active
         }
 
         MeTab {
@@ -131,8 +132,8 @@ Page {
             TabButton {
                 width: parent.width / 4
                 height: parent.height
-                label: "Downloads"
-                iconName: "document-save"
+                label: "Shorts"
+                iconName: "livetv"
                 active: shell.current === 2
                 onClicked: shell.current = 2
             }

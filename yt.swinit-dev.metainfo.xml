@@ -12,6 +12,7 @@
     <p>A native YouTube client for Ubuntu Touch. Discover and watch content with a clean, native Lomiri interface.</p>
   </description>
   <releases>
+    <release version="0.4.0" date="2026-12-07" />
     <release version="0.3.2" date="2026-12-04" />
     <release version="0.3.1" date="2026-12-04" />
     <release version="0.3.0" date="2026-12-04" />

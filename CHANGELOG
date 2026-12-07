@@ -1,3 +1,16 @@
+0.4.0 (2026-12-07)
+New features
+- Miniplayer: leaving the Player keeps the video playing in a small window at the bottom right. Tap it to go back to the Player, or close it
+- Background audio: playback keeps going with the screen off or while you use other apps
+- New Shorts tab (replaces Downloads in the bottom bar), with an endless vertical feed
+- Downloads moved to Me, as its own page
+- Swipe a playlist to the left to rename it, without opening it
+
+Bug fixes
+- Continue watching is now reliable on phones: resume retries until the video is really seekable, and progress is also saved when the app goes to the background
+- Fixed the first-run "Missing components!" downloading the ARM64 QuickJS-NG on ARMHF and AMD64 devices. Old wrong architecture and branch settings are cleaned up
+- Much faster video start: streams are now looked up directly when possible, videos start resolving the moment you touch them, and the player falls back to the full resolver if a stream fails
+
 0.3.2 (2026-12-06)
 - Fixed audio downloads saving a broken video file. Audio is now saved as a real audio-only file (M4A)
 - When YouTube offers no audio-only stream, the app downloads a small video and extracts its audio track, without re-encoding and without needing ffmpeg

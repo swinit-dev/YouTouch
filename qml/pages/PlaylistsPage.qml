@@ -44,6 +44,18 @@ Page {
         });
     }
 
+    function promptRename(playlistId, name) {
+        var dialog = PopupUtils.open(Qt.resolvedUrl("../components/PlaylistNameDialog.qml"), page, {
+            initial: name,
+            confirmText: "Rename"
+        });
+        dialog.named.connect(function(value) {
+            page.app.py.call("backend.playlist_rename", [playlistId, value], function(reply) {
+                page.reload();
+            });
+        });
+    }
+
     function confirmDelete(playlistId, name) {
         var dialog = PopupUtils.open(Qt.resolvedUrl("../components/ConfirmDialog.qml"), page, {
             title: "Delete playlist?",
@@ -93,6 +105,16 @@ Page {
                         iconName: "delete"
                         text: "Delete"
                         onTriggered: page.confirmDelete(model.playlistId, model.name)
+                    }
+                ]
+            }
+
+            trailingActions: ListItemActions {
+                actions: [
+                    Action {
+                        iconName: "edit"
+                        text: "Rename"
+                        onTriggered: page.promptRename(model.playlistId, model.name)
                     }
                 ]
             }

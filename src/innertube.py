@@ -140,7 +140,7 @@ def _first_token(node):
 
 def _collect(node, found=None):
     if found is None:
-        found = {"videos": [], "channels": [], "token": "", "fallback": ""}
+        found = {"videos": [], "channels": [], "shorts": [], "token": "", "fallback": ""}
     if isinstance(node, dict):
         for key, value in node.items():
             if key in ("videoRenderer", "gridVideoRenderer") and isinstance(value, dict) and value.get("videoId"):
@@ -152,6 +152,8 @@ def _collect(node, found=None):
                 and value.get("contentId")
             ):
                 found["videos"].append(value)
+            elif key in ("shortsLockupViewModel", "reelItemRenderer") and isinstance(value, dict):
+                found["shorts"].append((key, value))
             elif key == "channelRenderer" and isinstance(value, dict) and value.get("channelId"):
                 found["channels"].append(value)
             elif key == "continuationItemRenderer" and isinstance(value, dict):
@@ -445,3 +447,169 @@ def resolve_channel(url):
     if not match:
         raise ValueError("the channel was not found")
     return match.group(1)
+
+
+SHORT_MAX_SECONDS = 181
+PLAYER_CLIENTS = (
+    {
+        "name": "ANDROID_VR",
+        "id": "28",
+        "version": "1.60.19",
+        "agent": "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+        "extra": {
+            "deviceMake": "Oculus",
+            "deviceModel": "Quest 3",
+            "osName": "Android",
+            "osVersion": "12L",
+            "androidSdkVersion": 32,
+        },
+    },
+    {
+        "name": "IOS",
+        "id": "5",
+        "version": "20.10.4",
+        "agent": "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+        "extra": {
+            "deviceMake": "Apple",
+            "deviceModel": "iPhone16,2",
+            "osName": "iPhone",
+            "osVersion": "18.3.2.22D82",
+        },
+    },
+)
+
+
+def _seconds(text):
+    if not text or not DURATION_PATTERN.match(text):
+        return 0
+    total = 0
+    for part in text.split(":"):
+        total = total * 60 + int(part)
+    return total
+
+
+def _short_item(kind, node):
+    if kind == "reelItemRenderer":
+        video_id = node.get("videoId", "")
+        thumbs = (node.get("thumbnail") or {}).get("thumbnails") or []
+        return models.video_item(
+            video_id,
+            title=_text(node.get("headline")),
+            meta=_text(node.get("viewCountText")),
+            thumbnail=_absolute(thumbs[-1]["url"]) if thumbs and thumbs[-1].get("url") else "",
+        ) if video_id else None
+    reel = _find(node.get("onTap") or {}, "reelWatchEndpoint") or {}
+    video_id = reel.get("videoId", "")
+    if not video_id:
+        entity = node.get("entityId", "")
+        video_id = entity.rsplit("-", 1)[-1] if entity.startswith("shorts-shelf-item-") else ""
+    if not video_id:
+        return None
+    overlay = node.get("overlayMetadata") or {}
+    sources = (node.get("thumbnail") or {}).get("sources") or []
+    return models.video_item(
+        video_id,
+        title=_view_text(overlay.get("primaryText")),
+        meta=_view_text(overlay.get("secondaryText")),
+        thumbnail=_absolute(sources[-1]["url"]) if sources and sources[-1].get("url") else "",
+    )
+
+
+def _short_result(data):
+    found = _collect(data)
+    items = []
+    for kind, node in found["shorts"]:
+        item = _short_item(kind, node)
+        if item:
+            items.append(item)
+    for renderer in found["videos"]:
+        item = _video_item(renderer)
+        if 0 < _seconds(item["duration"]) <= SHORT_MAX_SECONDS:
+            items.append(item)
+    return {"items": _unique(items, "videoId"), "next": found["token"] or found["fallback"]}
+
+
+def shorts_page(query):
+    _ensure_session()
+    return _short_result(_api("search", {"query": query}))
+
+
+def shorts_more(token):
+    return _short_result(_api("search", {"continuation": token}))
+
+
+def _player_request(video_id, client):
+    context = {
+        "clientName": client["name"],
+        "clientVersion": client["version"],
+        "hl": "en",
+        "gl": "US",
+    }
+    context.update(client["extra"])
+    payload = {
+        "videoId": video_id,
+        "context": {"client": context},
+        "contentCheckOk": True,
+        "racyCheckOk": True,
+        "playbackContext": {"contentPlaybackContext": {"html5Preference": "HTML5_PREF_WANTS"}},
+    }
+    raw = _request(
+        "https://www.youtube.com/youtubei/v1/player?prettyPrint=false&key=" + DEFAULT_KEY,
+        json.dumps(payload).encode("utf-8"),
+        {
+            "Content-Type": "application/json",
+            "User-Agent": client["agent"],
+            "X-YouTube-Client-Name": client["id"],
+            "X-YouTube-Client-Version": client["version"],
+        },
+        timeout=6,
+    )
+    return json.loads(raw.decode("utf-8"))
+
+
+def _direct(url):
+    return bool(url) and not re.search(r"[?&]n=", url)
+
+
+def _streams_from(data):
+    if (data.get("playabilityStatus") or {}).get("status") != "OK":
+        raise ValueError("not playable")
+    streaming = data.get("streamingData") or {}
+    muxed = {}
+    for fmt in streaming.get("formats") or []:
+        url = fmt.get("url")
+        mime = fmt.get("mimeType", "")
+        height = fmt.get("height") or 0
+        if not _direct(url) or not height or not mime.startswith("video/mp4") or "mp4a" not in mime:
+            continue
+        muxed[height] = url
+    formats = [{"height": height, "url": muxed[height]} for height in sorted(muxed, reverse=True)]
+    manifest = streaming.get("hlsManifestUrl") or ""
+    usable = [entry for entry in formats if entry["height"] <= 720]
+    if usable:
+        url = usable[0]["url"]
+    elif manifest and _direct(manifest):
+        url = manifest
+    elif formats:
+        url = formats[-1]["url"]
+    else:
+        raise ValueError("no direct stream")
+    details = data.get("videoDetails") or {}
+    return {
+        "url": url,
+        "title": details.get("title", ""),
+        "channel": details.get("author", ""),
+        "channelId": details.get("channelId", ""),
+        "height": usable[0]["height"] if usable else 0,
+        "formats": formats,
+    }
+
+
+def player_streams(video_id):
+    last = None
+    for client in PLAYER_CLIENTS:
+        try:
+            return _streams_from(_player_request(video_id, client))
+        except Exception as exc:
+            last = exc
+    raise ValueError("fast stream lookup failed: %s" % last)

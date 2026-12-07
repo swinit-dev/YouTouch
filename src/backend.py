@@ -84,6 +84,10 @@ _load_error = ""
 _load_lock = threading.Lock()
 _resolver_lock = threading.Lock()
 _url_cache = {}
+_inflight = {}
+_inflight_lock = threading.Lock()
+_fast = {"failures": 0}
+FAST_FAILURE_LIMIT = 3
 _subscriptions = {"pool": [], "seen": set(), "offset": 0, "streams": {}}
 _subscriptions_lock = threading.Lock()
 _active_downloads = set()
@@ -360,15 +364,30 @@ def _resolve_ytdlp(video_id):
     }
 
 
-def resolve(video_id):
-    cached = _cache_get(video_id)
-    if cached:
-        _log("resolve served from cache")
-        return cached
+def _resolve_fast(video_id):
+    if _fast["failures"] >= FAST_FAILURE_LIMIT:
+        return None
+    started = time.time()
+    try:
+        reply = innertube.player_streams(video_id)
+    except Exception as exc:
+        _fast["failures"] += 1
+        _log("fast resolve failed (%d): %s" % (_fast["failures"], exc))
+        return None
+    _fast["failures"] = 0
+    reply["fast"] = True
+    _log("fast resolve ok in %.2fs" % (time.time() - started))
+    return reply
+
+
+def _resolve_full(video_id, slow):
+    if not slow:
+        reply = _resolve_fast(video_id)
+        if reply:
+            return reply
     errors = []
     reply = _resolve_ytdlp(video_id)
     if "url" in reply:
-        _cache_put(video_id, reply)
         return reply
     errors.append(reply["error"][:200])
     _log("trying public frontends")
@@ -379,6 +398,77 @@ def resolve(video_id):
         return fallback
     errors.append(fallback["error"])
     return {"error": " | ".join(errors)}
+
+
+def resolve(video_id, slow=False):
+    if slow:
+        _url_cache.pop(video_id, None)
+    cached = _cache_get(video_id)
+    if cached:
+        _log("resolve served from cache")
+        return cached
+    with _inflight_lock:
+        event = _inflight.get(video_id)
+        owner = event is None
+        if owner:
+            event = threading.Event()
+            _inflight[video_id] = event
+    if not owner:
+        event.wait(40)
+        cached = _cache_get(video_id)
+        if cached:
+            return cached
+    try:
+        reply = _resolve_full(video_id, bool(slow))
+        if "url" in reply:
+            _cache_put(video_id, reply)
+        return reply
+    finally:
+        if owner:
+            with _inflight_lock:
+                _inflight.pop(video_id, None)
+            event.set()
+
+
+def prefetch(video_id):
+    if _cache_get(video_id) or video_id in _inflight:
+        return {"started": False}
+    threading.Thread(target=resolve, args=(video_id,), daemon=True).start()
+    return {"started": True}
+
+
+def shorts_feed():
+    interests = userdata.profile_get()["interests"]
+    queries = ["%s #shorts" % interest.lower() for interest in interests[:3]]
+    for fallback in ("#shorts", "funny #shorts", "satisfying #shorts"):
+        if len(queries) >= 3:
+            break
+        queries.append(fallback)
+
+    def load(text):
+        try:
+            return innertube.shorts_page(text)
+        except Exception as exc:
+            _log("shorts query failed (%s): %s" % (text, exc))
+            return None
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        pages = list(pool.map(load, queries))
+    groups = [page["items"] for page in pages if page]
+    first = next((page for page in pages if page), None)
+    if first is None:
+        return {"error": "Could not load Shorts. Check your connection and try again."}
+    disliked = userdata.disliked_ids()
+    items = [item for item in _unique_videos(_interleave(groups)) if item["videoId"] not in disliked]
+    return {"items": items, "next": first["next"]}
+
+
+def shorts_more(token):
+    try:
+        page = innertube.shorts_more(token)
+    except Exception as exc:
+        return {"error": "Could not load more Shorts: %s" % exc}
+    return {"items": _unique_videos(page["items"]), "next": page["next"]}
 
 
 def _channel_repo(channel):
@@ -653,7 +743,7 @@ def install_missing():
         if reply["status"] == "error":
             problems.append("yt-dlp: %s" % reply["message"])
     if "QuickJS-NG" in missing:
-        reply = update_quickjs()
+        reply = update_quickjs(device_arch())
         if reply["status"] == "error":
             problems.append("QuickJS-NG: %s" % reply["message"])
     return {"ok": not problems, "message": " | ".join(problems)}

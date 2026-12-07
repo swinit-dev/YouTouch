@@ -9,31 +9,23 @@ import "../components"
 Page {
     id: page
     property var app
-    property var video
+    readonly property var pb: page.app.playback
+    readonly property var video: page.pb.video
+    readonly property var player: page.pb.engine
+    readonly property bool loading: page.pb.loading
+    readonly property bool localMedia: page.pb.localMedia
+    readonly property bool audioOnly: page.pb.audioOnly
+    readonly property bool playing: page.pb.playing
     property string errorText: ""
-    property bool loading: true
     property bool fullscreen: false
     property bool controlsVisible: true
     property var hostWindow: null
     property int previousVisibility: Window.AutomaticVisibility
-    property var formats: []
-    property string defaultUrl: ""
-    property int qualityIndex: 0
-    property real resumeAt: 0
-    property bool historyRecorded: false
-    property real lastSavedPosition: -1
-    property real probeTime: 0
-    property real probePosition: 0
-    property int probeFailures: 0
     property int rating: 0
     property bool subscribed: false
     property bool downloaded: false
     property string downloadState: ""
     property real downloadPercent: 0
-    property var speeds: [0.5, 0.75, 1, 1.25, 1.5, 2]
-    readonly property bool localMedia: !!page.video.localFile
-    readonly property bool audioOnly: page.video.localKind === "audio"
-    readonly property bool playing: player.playbackState === MediaPlayer.PlayingState
     readonly property bool wideLayout: page.app.wide && !page.fullscreen
     readonly property string watchUrl: "https://www.youtube.com/watch?v=" + page.video.videoId
 
@@ -48,6 +40,14 @@ Page {
                 onTriggered: page.openSettings()
             }
         ]
+    }
+
+    onActiveChanged: page.pb.pageActive(page.active)
+
+    Connections {
+        target: page.pb
+        onToastRequested: toast.show(text)
+        onVideoChanged: page.refreshState()
     }
 
     Shortcut {
@@ -113,42 +113,6 @@ Page {
         visible: false
     }
 
-    Loader {
-        id: inhibitorLoader
-        source: Qt.resolvedUrl("../components/ScreenInhibitor.qml")
-    }
-
-    Binding {
-        target: inhibitorLoader.item
-        property: "keepAwake"
-        value: page.playing && Qt.application.active
-        when: inhibitorLoader.item !== null
-    }
-
-    Timer {
-        interval: 10000
-        repeat: true
-        running: page.playing
-        onTriggered: page.saveProgress()
-    }
-
-    Timer {
-        id: reapplyTimer
-        interval: 400
-        onTriggered: {
-            player.playbackRate = page.wantedRate();
-            page.probeTime = 0;
-        }
-    }
-
-    Timer {
-        interval: 3000
-        repeat: true
-        running: page.playing && page.wantedRate() !== 1 && !seekBar.dragging
-        onRunningChanged: page.probeTime = 0
-        onTriggered: page.probeSpeed()
-    }
-
     function formatTime(milliseconds) {
         var total = Math.max(0, Math.floor(milliseconds / 1000));
         var hours = Math.floor(total / 3600);
@@ -175,118 +139,39 @@ Page {
     }
 
     function skip(milliseconds) {
-        if (player.duration <= 0) {
-            return;
-        }
-        player.seek(Math.max(0, Math.min(player.duration, player.position + milliseconds)));
+        page.pb.skip(milliseconds);
     }
 
     function togglePlayback() {
-        if (player.playbackState === MediaPlayer.PlayingState) {
-            player.pause();
-        } else {
-            player.play();
-        }
+        page.pb.togglePlayback();
         page.controlsVisible = true;
     }
 
     function meta() {
-        return {
-            title: page.video.title || "",
-            channel: page.video.channel || "",
-            channelId: page.video.channelId || "",
-            channelAvatar: page.video.channelAvatar || "",
-            thumbnail: page.video.thumbnail || "",
-            duration: page.video.duration || ""
-        };
-    }
-
-    function qualityLabels() {
-        return ["Auto"].concat(page.formats.map(function(format) {
-            return format.height + "p";
-        }));
-    }
-
-    function chooseQuality(index) {
-        page.qualityIndex = index;
-        page.resumeAt = player.position;
-        player.source = index === 0 ? page.defaultUrl : page.formats[index - 1].url;
-        player.play();
-    }
-
-    function chooseInitialSource() {
-        var wanted = page.app.defaultQuality;
-        var index = 0;
-        if (wanted > 0) {
-            for (var i = 0; i < page.formats.length; i++) {
-                if (page.formats[i].height === wanted) {
-                    index = i + 1;
-                    break;
-                }
-            }
-        }
-        page.qualityIndex = index;
-        player.source = index === 0 ? page.defaultUrl : page.formats[index - 1].url;
-        page.applySpeed();
-        player.play();
+        return page.pb.meta();
     }
 
     function wantedRate() {
-        return page.app.speedUnsupported ? 1 : page.speeds[page.app.speedIndex];
+        return page.pb.wantedRate();
     }
 
-    function resetProbe() {
-        page.probeTime = 0;
-        page.probeFailures = 0;
+    function currentHeight() {
+        return page.pb.currentHeight();
     }
 
-    function applySpeed() {
-        var rate = page.wantedRate();
-        if (player.playbackRate !== rate) {
-            console.log("[youtouch] setting playback rate to " + rate);
-            player.playbackRate = rate;
+    function refreshState() {
+        if (!page.video.videoId) {
+            return;
         }
-    }
-
-    function reapplySpeed() {
-        console.log("[youtouch] reapplying playback rate");
-        player.playbackRate = 1;
-        reapplyTimer.restart();
-    }
-
-    function probeSpeed() {
-        var rate = page.wantedRate();
-        var now = Date.now();
-        var position = player.position;
-        if (page.probeTime > 0) {
-            var wall = now - page.probeTime;
-            var media = position - page.probePosition;
-            if (wall > 2000 && media >= 0) {
-                var ratio = media / wall;
-                console.log("[youtouch] speed probe: wanted " + rate + ", measured " + ratio.toFixed(2));
-                if (Math.abs(ratio - 1) < 0.15) {
-                    page.probeFailures = page.probeFailures + 1;
-                    if (page.probeFailures === 1) {
-                        page.reapplySpeed();
-                    } else {
-                        page.app.speedUnsupported = true;
-                        page.app.speedIndex = 2;
-                        player.playbackRate = 1;
-                        toast.show("The system media player does not support changing the speed");
-                    }
-                } else {
-                    page.probeFailures = 0;
-                }
+        page.app.py.call("backend.library_state", [page.video.videoId, page.video.channelId || ""], function(state) {
+            try {
+                page.rating = state.rating;
+                page.subscribed = state.subscribed;
+                page.downloaded = state.downloaded || page.localMedia;
+            } catch (error) {
+                console.log("[youtouch] state reply dropped: " + error);
             }
-        }
-        page.probeTime = now;
-        page.probePosition = position;
-    }
-
-    function chooseSpeed(index) {
-        page.app.speedIndex = index;
-        page.resetProbe();
-        page.applySpeed();
+        });
     }
 
     function chooseRepeat(value) {
@@ -295,51 +180,16 @@ Page {
 
     function openSettings() {
         var dialog = PopupUtils.open(Qt.resolvedUrl("../components/PlayerSettingsDialog.qml"), page, {
-            qualityLabels: page.qualityLabels(),
-            qualityIndex: page.qualityIndex,
+            qualityLabels: page.pb.qualityLabels(),
+            qualityIndex: page.pb.qualityIndex,
             localMedia: page.localMedia,
             speedIndex: page.app.speedIndex,
             speedLocked: page.app.speedUnsupported,
             repeat: page.app.autoRepeat
         });
-        dialog.qualityChosen.connect(page.chooseQuality);
-        dialog.speedChosen.connect(page.chooseSpeed);
+        dialog.qualityChosen.connect(page.pb.chooseQuality);
+        dialog.speedChosen.connect(page.pb.chooseSpeed);
         dialog.repeatChosen.connect(page.chooseRepeat);
-    }
-
-    function recordHistory() {
-        if (page.historyRecorded) {
-            return;
-        }
-        page.historyRecorded = true;
-        page.app.py.call("backend.history_add", [page.video.videoId, page.meta()], function(reply) {});
-    }
-
-    function saveProgress() {
-        var duration = player.duration;
-        var position = player.position;
-        if (duration <= 0 || page.loading || page.errorText !== "") {
-            return;
-        }
-        if (position >= duration - 10000) {
-            page.lastSavedPosition = -1;
-            page.app.py.call("backend.progress_clear", [page.video.videoId], function(reply) {});
-            return;
-        }
-        if (position < 5000 || Math.abs(position - page.lastSavedPosition) < 2000) {
-            return;
-        }
-        page.lastSavedPosition = position;
-        page.app.py.call("backend.progress_save", [page.video.videoId, position, duration, page.meta()], function(reply) {});
-    }
-
-    function finished() {
-        page.lastSavedPosition = -1;
-        page.app.py.call("backend.progress_clear", [page.video.videoId], function(reply) {});
-        if (page.app.autoRepeat) {
-            player.stop();
-            player.play();
-        }
     }
 
     function copyLink() {
@@ -363,64 +213,6 @@ Page {
         var info = page.meta();
         info.videoId = page.video.videoId;
         page.app.openAddToPlaylist(info);
-    }
-
-    function loadDetails() {
-        page.app.py.call("backend.video_info", [page.video.videoId], function(reply) {
-            try {
-                if (reply.error || page.video.title) {
-                    return;
-                }
-                page.video = reply.video;
-                page.app.py.call("backend.library_state", [page.video.videoId, page.video.channelId || ""], function(state) {
-                    try {
-                        page.subscribed = state.subscribed;
-                    } catch (error) {
-                        console.log("[youtouch] state reply dropped: " + error);
-                    }
-                });
-            } catch (error) {
-                console.log("[youtouch] details reply dropped: " + error);
-            }
-        });
-    }
-
-    function begin() {
-        if (page.localMedia) {
-            page.loading = false;
-            page.downloaded = true;
-            player.source = "file://" + page.video.localFile;
-            player.play();
-            return;
-        }
-        if (!page.video.title) {
-            page.loadDetails();
-        }
-        page.app.py.call("backend.resolve", [page.video.videoId], function(reply) {
-            try {
-                page.loading = false;
-                if (reply.error) {
-                    page.errorText = reply.error;
-                    return;
-                }
-                if (!page.video.title && reply.title) {
-                    page.video = {
-                        videoId: page.video.videoId,
-                        title: reply.title,
-                        channel: page.video.channel || reply.channel || "",
-                        channelId: page.video.channelId || "",
-                        channelAvatar: page.video.channelAvatar || "",
-                        thumbnail: page.video.thumbnail || "",
-                        duration: page.video.duration || ""
-                    };
-                }
-                page.formats = reply.formats || [];
-                page.defaultUrl = reply.url;
-                page.chooseInitialSource();
-            } catch (error) {
-                console.log("[youtouch] resolve reply dropped: " + error);
-            }
-        });
     }
 
     function rate(value) {
@@ -447,10 +239,6 @@ Page {
                 console.log("[youtouch] subscribe reply dropped: " + error);
             }
         });
-    }
-
-    function currentHeight() {
-        return page.qualityIndex === 0 || page.formats.length === 0 ? 0 : page.formats[page.qualityIndex - 1].height;
     }
 
     function startDownload() {
@@ -506,25 +294,16 @@ Page {
             page.downloadState = existing.state;
             page.downloadPercent = existing.percent;
         }
-        page.app.py.call("backend.library_state", [page.video.videoId, page.video.channelId || ""], function(state) {
-            try {
-                page.rating = state.rating;
-                page.subscribed = state.subscribed;
-                page.downloaded = state.downloaded;
-                page.resumeAt = state.position;
-            } catch (error) {
-                console.log("[youtouch] state reply dropped: " + error);
-            }
-            page.begin();
-        });
+        page.refreshState();
     }
 
     Component.onDestruction: {
         if (page.fullscreen && page.hostWindow) {
             page.hostWindow.visibility = page.previousVisibility;
         }
-        page.saveProgress();
-        player.stop();
+        if (page.active) {
+            page.pb.pageActive(false);
+        }
     }
 
     Flickable {
@@ -562,38 +341,11 @@ Page {
                     asynchronous: true
                 }
 
-                Video {
-                    id: player
+                VideoOutput {
                     anchors.fill: parent
                     visible: !page.audioOnly
+                    source: page.player
                     fillMode: VideoOutput.PreserveAspectFit
-
-                    onStatusChanged: {
-                        if (status === MediaPlayer.Loaded || status === MediaPlayer.Buffered) {
-                            page.applySpeed();
-                            if (page.resumeAt > 0) {
-                                player.seek(page.resumeAt);
-                                page.resumeAt = 0;
-                            }
-                        } else if (status === MediaPlayer.EndOfMedia) {
-                            page.finished();
-                        }
-                    }
-
-                    onPlaybackStateChanged: {
-                        if (playbackState === MediaPlayer.PlayingState) {
-                            page.applySpeed();
-                            page.recordHistory();
-                        } else {
-                            page.saveProgress();
-                        }
-                    }
-
-                    onErrorChanged: {
-                        if (error !== MediaPlayer.NoError) {
-                            page.errorText = "Player error: " + errorString;
-                        }
-                    }
                 }
 
                 MouseArea {
@@ -834,8 +586,8 @@ Page {
 
                 Label {
                     width: details.width - units.gu(4)
-                    visible: page.errorText !== ""
-                    text: page.errorText
+                    visible: page.errorText !== "" || page.pb.errorText !== ""
+                    text: page.errorText !== "" ? page.errorText : page.pb.errorText
                     wrapMode: Text.WordWrap
                     color: theme.palette.normal.negative
                 }
@@ -845,7 +597,7 @@ Page {
 
     Timer {
         interval: 3500
-        running: page.fullscreen && page.controlsVisible && player.playbackState === MediaPlayer.PlayingState && !seekBar.dragging
+        running: page.fullscreen && page.controlsVisible && page.playing && !seekBar.dragging
         onTriggered: page.controlsVisible = false
     }
 }

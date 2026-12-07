@@ -4,6 +4,7 @@ QtObject {
     id: app
     property var py
     property var stack
+    property var playback
     property string version: ""
     property string description: "The native YouTube app for Ubuntu Touch"
     property bool wide: false
@@ -79,7 +80,14 @@ QtObject {
     }
 
     function openVideo(video) {
-        app.stack.push(Qt.resolvedUrl("../pages/PlayerPage.qml"), {app: app, video: video});
+        app.playback.open(video, false);
+        app.stack.push(Qt.resolvedUrl("../pages/PlayerPage.qml"), {app: app});
+    }
+
+    function prefetch(videoId) {
+        if (videoId) {
+            app.py.call("backend.prefetch", [videoId], function(reply) {});
+        }
     }
 
     function openVideoById(videoId) {
@@ -138,6 +146,10 @@ QtObject {
 
     function openInfo() {
         app.stack.push(Qt.resolvedUrl("../pages/InfoPage.qml"), {app: app});
+    }
+
+    function openDownloads() {
+        app.stack.push(Qt.resolvedUrl("../pages/DownloadsPage.qml"), {app: app});
     }
 
     function openLiked() {

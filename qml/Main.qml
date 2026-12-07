@@ -7,7 +7,7 @@ import "components"
 
 MainView {
     id: root
-    readonly property string appVersion: "0.3.2"
+    readonly property string appVersion: "0.4.0"
     readonly property string appDescription: "The native YouTube app for Ubuntu Touch"
     applicationName: "yt.swinit-dev"
     automaticOrientation: true
@@ -21,6 +21,13 @@ MainView {
         version: root.appVersion
         description: root.appDescription
         wide: root.width >= units.gu(90)
+        playback: playback
+    }
+
+    PlaybackController {
+        id: playback
+        app: app
+        py: backend
     }
 
     Shortcut {
@@ -101,5 +108,16 @@ MainView {
 
     PageStack {
         id: pageStack
+    }
+
+    MiniPlayer {
+        app: app
+        playback: playback
+        anchors {
+            right: parent.right
+            rightMargin: units.gu(1)
+            bottom: parent.bottom
+            bottomMargin: pageStack.currentPage && pageStack.currentPage.objectName === "mainShell" ? units.gu(8) : units.gu(1)
+        }
     }
 }

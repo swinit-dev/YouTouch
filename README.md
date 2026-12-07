@@ -19,7 +19,7 @@
 ---
 
 - App ID: `yt.swinit-dev`
-- Version: `0.3.2`
+- Version: `0.4.0`
 - Framework: `ubuntu-touch-24.04-1.x`
 
 ## Features
@@ -35,7 +35,10 @@
 - Resume every video where you stopped, plus a Continue watching list
 - Watch history, removable with a swipe
 - Local playlists, kept on your device
-- Offline downloads as video or audio (M4A, extracted without re-encoding), listed in the Downloads tab and played as Local media
+- Offline downloads as video or audio (M4A, extracted without re-encoding), listed in Me > Downloads and played as Local media
+- Miniplayer: leave the Player and the video keeps playing in a small window at the bottom right
+- Background audio: playback continues with the screen off or the app in the background (depends on the system media service)
+- Shorts tab with an endless vertical feed
 - Local account: username, picture and interests, stored only on your device
 - Export, import and reset of your local data from Settings
 - Desktop friendly: wide layouts, keyboard shortcuts and responsive resizing
