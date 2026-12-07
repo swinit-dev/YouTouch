@@ -13,6 +13,9 @@ Item {
     property string nextToken: ""
     property string lastQuery: ""
     property int requestCounter: 0
+    property int searchJob: 0
+    property int moreJob: 0
+    property int linkJob: 0
     property var seen: ({})
 
     ListModel {
@@ -61,15 +64,20 @@ Item {
         view.errorText = "";
         view.nextToken = "";
         view.seen = ({});
+        view.app.cancelRequest(view.searchJob);
+        view.app.cancelRequest(view.moreJob);
+        view.moreJob = 0;
+        view.loadingMore = false;
         view.requestCounter = view.requestCounter + 1;
         var current = view.requestCounter;
         var kind = view.kind;
         videoResults.clear();
         channelResults.clear();
-        view.app.py.call("backend.search", [view.lastQuery, kind], function(reply) {
+        view.searchJob = view.app.request("search", [view.lastQuery, kind], function(reply) {
             if (current !== view.requestCounter) {
                 return;
             }
+            view.searchJob = 0;
             view.busy = false;
             view.refreshing = false;
             if (reply.error) {
@@ -100,7 +108,9 @@ Item {
             return;
         }
         view.errorText = "";
-        view.app.py.call("backend.open_url", [trimmed], function(reply) {
+        view.app.cancelRequest(view.linkJob);
+        view.linkJob = view.app.request("open_url", [trimmed], function(reply) {
+            view.linkJob = 0;
             if (reply.error) {
                 view.errorText = reply.error;
             } else if (reply.type === "video") {
@@ -111,13 +121,6 @@ Item {
                 view.runSearch(trimmed);
             }
         });
-    }
-
-    function pasteFromClipboard() {
-        searchField.forceActiveFocus();
-        searchField.selectAll();
-        searchField.paste();
-        view.submit(searchField.text, false);
     }
 
     function setKind(kind) {
@@ -135,10 +138,11 @@ Item {
         view.loadingMore = true;
         var current = view.requestCounter;
         var kind = view.kind;
-        view.app.py.call("backend.search_more", [view.nextToken, kind], function(reply) {
+        view.moreJob = view.app.request("search_more", [view.nextToken, kind], function(reply) {
             if (current !== view.requestCounter) {
                 return;
             }
+            view.moreJob = 0;
             view.loadingMore = false;
             if (reply.error) {
                 view.nextToken = "";
@@ -158,6 +162,12 @@ Item {
         }
     }
 
+    Component.onDestruction: {
+        view.app.cancelRequest(view.searchJob);
+        view.app.cancelRequest(view.moreJob);
+        view.app.cancelRequest(view.linkJob);
+    }
+
     Item {
         id: searchRow
         anchors {
@@ -172,33 +182,13 @@ Item {
             id: searchField
             anchors {
                 left: parent.left
-                right: pasteButton.visible ? pasteButton.left : parent.right
-                rightMargin: pasteButton.visible ? units.gu(1) : 0
+                right: parent.right
             }
             placeholderText: view.app.searchUrls ? "Search on YouTube or paste an URL" : "Search on YouTube"
             inputMethodHints: Qt.ImhNoPredictiveText
             onAccepted: view.submit(text, true)
         }
 
-        AbstractButton {
-            id: pasteButton
-            visible: view.app.searchUrls
-            anchors {
-                right: parent.right
-                verticalCenter: parent.verticalCenter
-            }
-            width: units.gu(5)
-            height: searchField.height
-            onClicked: view.pasteFromClipboard()
-
-            Icon {
-                anchors.centerIn: parent
-                width: units.gu(3)
-                height: width
-                name: "edit-paste"
-                color: theme.palette.normal.baseText
-            }
-        }
     }
 
     Row {

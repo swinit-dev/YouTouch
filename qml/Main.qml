@@ -71,6 +71,9 @@ MainView {
             setHandler("download", function(videoId, state, percent, message) {
                 app.setDownloadState(videoId, state, percent, message);
             });
+            setHandler("job", function(jobId, reply) {
+                app.jobFinished(jobId, reply);
+            });
             setHandler("export", function(ok, value) {
                 app.exportFinished(ok, value);
             });

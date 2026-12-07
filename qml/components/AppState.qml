@@ -15,8 +15,10 @@ QtObject {
     property string avatar: ""
     property var interests: []
     property var downloadStates: ({})
+    property var jobs: ({})
+    property int lastJob: 0
     property int defaultQuality: 0
-    property bool searchUrls: false
+    property bool searchUrls: true
     property bool feedDisabled: false
     property bool autoRepeat: false
     property string ytdlpChannel: "stable"
@@ -58,6 +60,31 @@ QtObject {
         app.quickjsArch = settings.quickjsArch;
         app.deviceArch = settings.deviceArch;
         app.quickjsRelease = settings.quickjsRelease;
+    }
+
+    function request(method, args, callback) {
+        app.lastJob = app.lastJob + 1;
+        var id = app.lastJob;
+        app.jobs[id] = callback;
+        app.py.call("backend.start_job", [id, method, args], function(reply) {});
+        return id;
+    }
+
+    function cancelRequest(id) {
+        if (!id || !app.jobs[id]) {
+            return;
+        }
+        delete app.jobs[id];
+        app.py.call("backend.cancel_job", [id], function(reply) {});
+    }
+
+    function jobFinished(id, reply) {
+        var callback = app.jobs[id];
+        if (!callback) {
+            return;
+        }
+        delete app.jobs[id];
+        callback(reply);
     }
 
     function setSetting(key, value) {
@@ -107,7 +134,7 @@ QtObject {
     }
 
     function openLink(text) {
-        app.py.call("backend.open_url", [text], function(reply) {
+        app.request("open_url", [text], function(reply) {
             if (reply.type === "video") {
                 app.openVideoById(reply.videoId);
             } else if (reply.type === "channel") {

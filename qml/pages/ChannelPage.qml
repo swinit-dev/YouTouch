@@ -11,6 +11,8 @@ Page {
     property string avatar: channel.avatar || ""
     property string subscribers: ""
     property bool subscribed: false
+    property int channelJob: 0
+    property int moreJob: 0
     property bool busy: true
     property bool refreshing: false
     property bool loadingMore: false
@@ -54,7 +56,8 @@ Page {
             return;
         }
         page.loadingMore = true;
-        page.app.py.call("backend.channel_more", [page.channel.channelId, page.nextToken, page.name, page.avatar], function(reply) {
+        page.moreJob = page.app.request("channel_more", [page.channel.channelId, page.nextToken, page.name, page.avatar], function(reply) {
+            page.moreJob = 0;
             page.loadingMore = false;
             if (reply.error) {
                 page.nextToken = "";
@@ -74,7 +77,9 @@ Page {
         page.app.py.call("backend.library_state", ["", page.channel.channelId], function(state) {
             page.subscribed = state.subscribed;
         });
-        page.app.py.call("backend.channel", [page.channel.channelId], function(reply) {
+        page.app.cancelRequest(page.channelJob);
+        page.channelJob = page.app.request("channel", [page.channel.channelId], function(reply) {
+            page.channelJob = 0;
             page.busy = false;
             page.refreshing = false;
             if (reply.error) {
@@ -98,6 +103,11 @@ Page {
     }
 
     Component.onCompleted: page.reload()
+
+    Component.onDestruction: {
+        page.app.cancelRequest(page.channelJob);
+        page.app.cancelRequest(page.moreJob);
+    }
 
     Item {
         id: info

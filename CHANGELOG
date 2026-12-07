@@ -5,8 +5,10 @@ New features
 - New Shorts tab (replaces Downloads in the bottom bar), with an endless vertical feed
 - Downloads moved to Me, as its own page
 - Swipe a playlist to the left to rename it, without opening it
+- Opening YouTube links from the search bar is now on by default. The paste button next to the search bar was removed: paste the link into the field and press Enter
 
 Bug fixes
+- Fixed tabs and pages not loading while another one was still loading (for example, Downloads waiting for For you). Loading now runs in the background and stops as soon as you leave the tab or page, and resumes when you come back
 - Continue watching is now reliable on phones: resume retries until the video is really seekable, and progress is also saved when the app goes to the background
 - Fixed the first-run "Missing components!" downloading the ARM64 QuickJS-NG on ARMHF and AMD64 devices. Old wrong architecture and branch settings are cleaned up
 - Much faster video start: streams are now looked up directly when possible, videos start resolving the moment you touch them, and the player falls back to the full resolver if a stream fails

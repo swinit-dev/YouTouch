@@ -9,6 +9,8 @@ Item {
     property bool loaded: false
     property bool busy: false
     property bool loadingMore: false
+    property int feedJob: 0
+    property int moreJob: 0
     property string nextToken: ""
     property string errorText: ""
     property var seen: ({})
@@ -55,10 +57,21 @@ Item {
         }
     }
 
+    function cancelLoading() {
+        tab.app.cancelRequest(tab.feedJob);
+        tab.app.cancelRequest(tab.moreJob);
+        tab.feedJob = 0;
+        tab.moreJob = 0;
+        tab.busy = false;
+        tab.loadingMore = false;
+    }
+
     function load() {
+        tab.app.cancelRequest(tab.feedJob);
         tab.busy = true;
         tab.errorText = "";
-        tab.app.py.call("backend.shorts_feed", [], function(reply) {
+        tab.feedJob = tab.app.request("shorts_feed", [], function(reply) {
+            tab.feedJob = 0;
             tab.busy = false;
             tab.loaded = true;
             if (reply.error) {
@@ -80,7 +93,8 @@ Item {
             return;
         }
         tab.loadingMore = true;
-        tab.app.py.call("backend.shorts_more", [tab.nextToken], function(reply) {
+        tab.moreJob = tab.app.request("shorts_more", [tab.nextToken], function(reply) {
+            tab.moreJob = 0;
             tab.loadingMore = false;
             if (reply.error) {
                 tab.nextToken = "";
@@ -98,9 +112,12 @@ Item {
             } else {
                 tab.play(list.currentIndex);
             }
-        } else if (tab.pb.shortMode) {
-            tab.pb.detachAll();
-            tab.pb.stopSession();
+        } else {
+            tab.cancelLoading();
+            if (tab.pb.shortMode) {
+                tab.pb.detachAll();
+                tab.pb.stopSession();
+            }
         }
     }
 

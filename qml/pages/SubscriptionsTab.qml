@@ -7,6 +7,8 @@ Item {
     property var app
     property bool active: false
     property bool dirty: true
+    property int feedJob: 0
+    property int moreJob: 0
     property bool busy: false
     property bool refreshing: false
     property bool loadingMore: false
@@ -28,10 +30,11 @@ Item {
         }
         tab.loadingMore = true;
         var current = tab.requestCounter;
-        tab.app.py.call("backend.subscriptions_more", [], function(reply) {
+        tab.moreJob = tab.app.request("subscriptions_more", [], function(reply) {
             if (current !== tab.requestCounter) {
                 return;
             }
+            tab.moreJob = 0;
             tab.loadingMore = false;
             for (var i = 0; i < reply.items.length; i++) {
                 results.append(reply.items[i]);
@@ -40,7 +43,21 @@ Item {
         });
     }
 
+    function cancelLoading() {
+        tab.app.cancelRequest(tab.feedJob);
+        tab.app.cancelRequest(tab.moreJob);
+        tab.feedJob = 0;
+        tab.moreJob = 0;
+        tab.requestCounter = tab.requestCounter + 1;
+        tab.busy = false;
+        tab.refreshing = false;
+        tab.loadingMore = false;
+    }
+
     function reload() {
+        tab.app.cancelRequest(tab.feedJob);
+        tab.app.cancelRequest(tab.moreJob);
+        tab.moreJob = 0;
         tab.dirty = false;
         tab.busy = true;
         tab.loadingMore = false;
@@ -48,10 +65,11 @@ Item {
         tab.errorText = "";
         tab.requestCounter = tab.requestCounter + 1;
         var current = tab.requestCounter;
-        tab.app.py.call("backend.subscriptions_feed", [], function(reply) {
+        tab.feedJob = tab.app.request("subscriptions_feed", [], function(reply) {
             if (current !== tab.requestCounter) {
                 return;
             }
+            tab.feedJob = 0;
             tab.busy = false;
             tab.refreshing = false;
             results.clear();
@@ -71,8 +89,13 @@ Item {
     }
 
     onActiveChanged: {
-        if (tab.active && tab.dirty) {
-            tab.reload();
+        if (tab.active) {
+            if (tab.dirty) {
+                tab.reload();
+            }
+        } else if (tab.busy || tab.loadingMore) {
+            tab.dirty = true;
+            tab.cancelLoading();
         }
     }
 

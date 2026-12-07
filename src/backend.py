@@ -92,6 +92,9 @@ _subscriptions = {"pool": [], "seen": set(), "offset": 0, "streams": {}}
 _subscriptions_lock = threading.Lock()
 _active_downloads = set()
 _export_lock = threading.Lock()
+_jobs = {}
+_jobs_lock = threading.Lock()
+_job_context = threading.local()
 
 
 def _log(message):
@@ -445,7 +448,11 @@ def shorts_feed():
             break
         queries.append(fallback)
 
+    cancel = _current_job()
+
     def load(text):
+        if cancel.is_set():
+            return None
         try:
             return innertube.shorts_page(text)
         except Exception as exc:
@@ -454,6 +461,8 @@ def shorts_feed():
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         pages = list(pool.map(load, queries))
+    if cancel.is_set():
+        return {"cancelled": True}
     groups = [page["items"] for page in pages if page]
     first = next((page for page in pages if page), None)
     if first is None:
@@ -803,7 +812,11 @@ def feed(query):
             userdata.preferences(), userdata.profile_get()["interests"]
         )
 
+    cancel = _current_job()
+
     def load(text):
+        if cancel.is_set():
+            return None
         try:
             return innertube.search_page(text)
         except Exception as exc:
@@ -812,6 +825,8 @@ def feed(query):
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         pages = list(pool.map(load, queries))
+    if cancel.is_set():
+        return {"cancelled": True}
     first = next((page for page in pages if page), None)
     if first is None:
         return {"error": "Could not load videos. Check your connection and try again."}
@@ -931,7 +946,11 @@ def subscriptions_feed():
     if not channels:
         return {"items": [], "channels": [], "more": False}
 
+    cancel = _current_job()
+
     def load(entry):
+        if cancel.is_set():
+            return []
         try:
             return innertube.rss_videos(entry["channelId"], entry)
         except Exception as exc:
@@ -943,6 +962,8 @@ def subscriptions_feed():
     items = [item for group in groups for item in group]
     items.sort(key=lambda item: item["published"], reverse=True)
     with _subscriptions_lock:
+        if cancel.is_set():
+            return {"cancelled": True}
         for item in items:
             if item["videoId"] not in _subscriptions["seen"]:
                 _subscriptions["seen"].add(item["videoId"])
@@ -975,10 +996,15 @@ def subscriptions_more():
     if not has_pending:
         with _subscriptions_lock:
             active = [(key, stream) for key, stream in _subscriptions["streams"].items() if not stream["done"]]
+        cancel = _current_job()
         with ThreadPoolExecutor(max_workers=6) as pool:
-            results = list(pool.map(lambda pair: _deep_page(pair[0], pair[1]), active))
+            results = list(pool.map(
+                lambda pair: None if cancel.is_set() else _deep_page(pair[0], pair[1]), active
+            ))
         groups = []
         with _subscriptions_lock:
+            if cancel.is_set():
+                return {"cancelled": True}
             for (key, stream), result in zip(active, results):
                 if result is None:
                     stream["done"] = True
@@ -992,6 +1018,8 @@ def subscriptions_more():
                     _subscriptions["seen"].add(item["videoId"])
                 groups.append(fresh)
             _subscriptions["pool"].extend(_interleave(groups))
+    if _current_job().is_set():
+        return {"cancelled": True}
     return {"items": _subscription_page(), "more": not _subscriptions_exhausted()}
 
 
@@ -1003,6 +1031,45 @@ def library_state(video_id, channel_id):
         "downloaded": bool(path),
         "position": userdata.progress_position(video_id) if video_id else 0,
     }
+
+
+def _current_job():
+    return getattr(_job_context, "event", None) or threading.Event()
+
+
+def _run_job(job_id, handler, args, event):
+    _job_context.event = event
+    try:
+        reply = handler(*args)
+    except Exception as exc:
+        _log("job %s failed: %s" % (job_id, exc))
+        reply = {"error": str(exc)}
+    finally:
+        with _jobs_lock:
+            _jobs.pop(job_id, None)
+    if not event.is_set() and pyotherside is not None:
+        pyotherside.send("job", job_id, reply)
+
+
+def start_job(job_id, method, args=None):
+    handler = _ASYNC_METHODS.get(method)
+    if handler is None:
+        return {"started": False}
+    event = threading.Event()
+    with _jobs_lock:
+        _jobs[job_id] = event
+    threading.Thread(
+        target=_run_job, args=(job_id, handler, list(args or []), event), daemon=True
+    ).start()
+    return {"started": True}
+
+
+def cancel_job(job_id):
+    with _jobs_lock:
+        event = _jobs.get(job_id)
+    if event is not None:
+        event.set()
+    return {"cancelled": event is not None}
 
 
 def settings_get():
@@ -1298,3 +1365,20 @@ def import_data(url):
 
 def reset_data():
     return userdata.reset()
+
+
+_ASYNC_METHODS = {
+    "search": search,
+    "search_more": search_more,
+    "feed": feed,
+    "feed_more": feed_more,
+    "channel": channel,
+    "channel_more": channel_more,
+    "subscriptions_feed": subscriptions_feed,
+    "subscriptions_more": subscriptions_more,
+    "shorts_feed": shorts_feed,
+    "shorts_more": shorts_more,
+    "video_info": video_info,
+    "open_url": open_url,
+    "resolve": resolve,
+}

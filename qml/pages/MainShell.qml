@@ -71,11 +71,12 @@ Page {
         HomeTab {
             id: homeTab
             app: shell.app
+            active: shell.current === 0 && shell.active
         }
 
         SubscriptionsTab {
             app: shell.app
-            active: shell.current === 1
+            active: shell.current === 1 && shell.active
         }
 
         ShortsTab {

@@ -6,11 +6,17 @@ QUALITIES = (0, 144, 240, 360, 480, 720, 1080)
 CHANNELS = ("stable", "nightly", "master")
 ARCHITECTURES = ("", "arm64", "amd64", "armhf")
 
-SCHEMA = 2
+SCHEMA = 3
+RESET_SINCE = {
+    "ytdlpChannel": 2,
+    "quickjsArch": 2,
+    "quickjsRelease": 2,
+    "searchUrls": 3,
+}
 
 DEFAULTS = {
     "defaultQuality": 0,
-    "searchUrls": False,
+    "searchUrls": True,
     "feedDisabled": False,
     "autoRepeat": False,
     "ytdlpChannel": "stable",
@@ -51,9 +57,9 @@ def _load():
     except (OSError, ValueError):
         return data
     if isinstance(stored, dict):
-        migrated = stored.get("schema", 1) >= SCHEMA
+        schema = stored.get("schema", 1)
         for key, value in stored.items():
-            if not migrated and key in ("ytdlpChannel", "quickjsArch", "quickjsRelease"):
+            if schema < RESET_SINCE.get(key, 0):
                 continue
             if _valid(key, value):
                 data[key] = value

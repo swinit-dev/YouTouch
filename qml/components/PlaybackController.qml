@@ -275,7 +275,7 @@ Item {
     }
 
     function loadDetails(current) {
-        controller.py.call("backend.video_info", [controller.video.videoId], function(reply) {
+        controller.app.request("video_info", [controller.video.videoId], function(reply) {
             if (current !== controller.session || reply.error || controller.video.title) {
                 return;
             }
@@ -284,7 +284,7 @@ Item {
     }
 
     function resolve(current, slow) {
-        controller.py.call("backend.resolve", [controller.video.videoId, !!slow], function(reply) {
+        controller.app.request("resolve", [controller.video.videoId, !!slow], function(reply) {
             if (current !== controller.session) {
                 return;
             }

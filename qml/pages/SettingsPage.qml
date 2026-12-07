@@ -263,7 +263,7 @@ Page {
 
                 ListItemLayout {
                     title.text: "Open YouTube links from search"
-                    subtitle.text: "Paste a video or channel link in the search bar"
+                    subtitle.text: "Paste a video or channel link in the search bar to open it"
 
                     Switch {
                         SlotsLayout.position: SlotsLayout.Trailing
