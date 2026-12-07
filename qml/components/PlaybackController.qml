@@ -81,6 +81,15 @@ Item {
         }
     }
 
+    VideoOutput {
+        id: surface
+        parent: controller
+        anchors.fill: parent
+        source: controller.engine
+        fillMode: VideoOutput.PreserveAspectFit
+        visible: controller.active && !controller.audioOnly && surface.parent !== controller
+    }
+
     Loader {
         id: inhibitorLoader
         source: Qt.resolvedUrl("ScreenInhibitor.qml")
@@ -111,7 +120,7 @@ Item {
 
     Timer {
         id: resumeTimer
-        interval: 700
+        interval: 1200
         repeat: true
         running: controller.resumeAt > 0 && controller.playing
         onTriggered: controller.tryResume()
@@ -132,6 +141,22 @@ Item {
         running: controller.playing && controller.wantedRate() !== 1
         onRunningChanged: controller.probeTime = 0
         onTriggered: controller.probeSpeed()
+    }
+
+    function attachSurface(slot) {
+        if (slot) {
+            surface.parent = slot;
+        }
+    }
+
+    function detachSurface(slot) {
+        if (surface.parent === slot) {
+            surface.parent = controller;
+        }
+    }
+
+    function detachAll() {
+        surface.parent = controller;
     }
 
     function newEngine() {
@@ -328,16 +353,16 @@ Item {
         if (controller.resumeAt <= 0) {
             return;
         }
-        if (controller.engine.position >= controller.resumeAt - 2000 && controller.resumeAttempts > 0) {
+        if (controller.resumeAttempts > 0 && controller.engine.position >= controller.resumeAt - 20000) {
             controller.resumeAt = 0;
             return;
         }
-        controller.resumeAttempts = controller.resumeAttempts + 1;
-        if (controller.resumeAttempts > 12) {
+        if (controller.resumeAttempts >= 3) {
             controller.resumeAt = 0;
             return;
         }
         if (controller.engine.seekable && controller.engine.duration > 0) {
+            controller.resumeAttempts = controller.resumeAttempts + 1;
             controller.engine.seek(controller.resumeAt);
         }
     }

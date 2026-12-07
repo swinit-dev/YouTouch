@@ -207,18 +207,26 @@ def _view_text(node):
     return node.get("content", "") if isinstance(node, dict) else ""
 
 
+META_PATTERN = re.compile(
+    r"\b(views?|watching|subscribers?|ago)\b|^(streamed|premiered|live|new)\b|^no views",
+    re.IGNORECASE,
+)
+
+
 def _lockup_item(lockup, fallback):
     metadata = (lockup.get("metadata") or {}).get("lockupMetadataViewModel") or {}
     rows = ((metadata.get("metadata") or {}).get("contentMetadataViewModel") or {}).get("metadataRows") or []
-    texts = [
-        [_view_text(part.get("text")) for part in (row.get("metadataParts") or []) if _view_text(part.get("text"))]
-        for row in rows
-    ]
-    texts = [row for row in texts if row]
     channel = ""
-    if len(texts) >= 2:
-        channel = texts[0][0]
-        texts = texts[1:]
+    details = []
+    for row in rows:
+        for part in row.get("metadataParts") or []:
+            text = _view_text(part.get("text"))
+            if not text:
+                continue
+            if META_PATTERN.search(text):
+                details.append(text)
+            elif not channel and not fallback.get("name"):
+                channel = text
     decorated = (metadata.get("image") or {}).get("decoratedAvatarViewModel") or {}
     sources = (
         ((decorated.get("avatar") or {}).get("avatarViewModel") or {}).get("image") or {}
@@ -231,7 +239,7 @@ def _lockup_item(lockup, fallback):
         channel_id=browse.get("browseId") or fallback.get("channelId", ""),
         avatar=_absolute(sources[-1]["url"]) if sources and sources[-1].get("url") else fallback.get("avatar", ""),
         duration=_find_text(lockup.get("contentImage"), DURATION_PATTERN) or "LIVE",
-        meta=" • ".join(text for row in texts for text in row),
+        meta=" • ".join(details),
     )
 
 

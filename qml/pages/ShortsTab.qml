@@ -65,6 +65,7 @@ Item {
                 tab.errorText = reply.error;
                 return;
             }
+            tab.pb.detachAll();
             shorts.clear();
             tab.seen = ({});
             tab.append(reply.items);
@@ -98,6 +99,7 @@ Item {
                 tab.play(list.currentIndex);
             }
         } else if (tab.pb.shortMode) {
+            tab.pb.detachAll();
             tab.pb.stopSession();
         }
     }
@@ -135,12 +137,20 @@ Item {
                 asynchronous: true
             }
 
-            VideoOutput {
+            Item {
+                id: videoSlot
                 anchors.fill: parent
-                visible: card.started
-                source: card.mine ? tab.pb.engine : null
-                fillMode: VideoOutput.PreserveAspectFit
             }
+
+            onMineChanged: {
+                if (card.mine) {
+                    tab.pb.attachSurface(videoSlot);
+                } else {
+                    tab.pb.detachSurface(videoSlot);
+                }
+            }
+
+            Component.onDestruction: tab.pb.detachSurface(videoSlot)
 
             MouseArea {
                 anchors.fill: parent

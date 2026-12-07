@@ -24,11 +24,23 @@ Rectangle {
         asynchronous: true
     }
 
-    VideoOutput {
+    Item {
+        id: miniSlot
         anchors.fill: parent
-        visible: mini.shown && !mini.playback.audioOnly
-        source: (mini.shown && !mini.playback.audioOnly) ? mini.playback.engine : null
-        fillMode: VideoOutput.PreserveAspectFit
+    }
+
+    onShownChanged: {
+        if (mini.shown) {
+            mini.playback.attachSurface(miniSlot);
+        } else {
+            mini.playback.detachSurface(miniSlot);
+        }
+    }
+
+    Component.onCompleted: {
+        if (mini.shown) {
+            mini.playback.attachSurface(miniSlot);
+        }
     }
 
     MouseArea {

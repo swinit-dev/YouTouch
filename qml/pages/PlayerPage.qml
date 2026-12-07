@@ -42,7 +42,14 @@ Page {
         ]
     }
 
-    onActiveChanged: page.pb.pageActive(page.active)
+    onActiveChanged: {
+        page.pb.pageActive(page.active);
+        if (page.active) {
+            page.pb.attachSurface(videoSlot);
+        } else {
+            page.pb.detachSurface(videoSlot);
+        }
+    }
 
     Connections {
         target: page.pb
@@ -295,9 +302,11 @@ Page {
             page.downloadPercent = existing.percent;
         }
         page.refreshState();
+        page.pb.attachSurface(videoSlot);
     }
 
     Component.onDestruction: {
+        page.pb.detachSurface(videoSlot);
         if (page.fullscreen && page.hostWindow) {
             page.hostWindow.visibility = page.previousVisibility;
         }
@@ -341,11 +350,9 @@ Page {
                     asynchronous: true
                 }
 
-                VideoOutput {
+                Item {
+                    id: videoSlot
                     anchors.fill: parent
-                    visible: !page.audioOnly
-                    source: (page.active && !page.audioOnly) ? page.player : null
-                    fillMode: VideoOutput.PreserveAspectFit
                 }
 
                 MouseArea {
