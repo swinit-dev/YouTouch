@@ -67,11 +67,6 @@ Item {
             delegate: ListItem {
                 height: layout.height + (divider.visible ? divider.height : 0)
                 leadingActions: root.removable ? removeActions : null
-                onPressedChanged: {
-                    if (pressed && !model.file) {
-                        root.app.prefetch(model.videoId);
-                    }
-                }
                 onClicked: root.openItem({
                     videoId: model.videoId,
                     title: model.title,
