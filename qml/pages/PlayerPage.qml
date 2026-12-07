@@ -344,7 +344,7 @@ Page {
                 VideoOutput {
                     anchors.fill: parent
                     visible: !page.audioOnly
-                    source: page.player
+                    source: (page.active && !page.audioOnly) ? page.player : null
                     fillMode: VideoOutput.PreserveAspectFit
                 }
 
@@ -368,7 +368,7 @@ Page {
                     }
                     height: units.gu(5.5)
                     color: "#99000000"
-                    visible: !page.fullscreen || page.controlsVisible || player.playbackState !== MediaPlayer.PlayingState
+                    visible: !page.fullscreen || page.controlsVisible || !page.playing
 
                     RowLayout {
                         anchors {
@@ -379,7 +379,7 @@ Page {
                         spacing: units.gu(0.5)
 
                         ControlButton {
-                            iconName: player.playbackState === MediaPlayer.PlayingState ? "media-playback-pause" : "media-playback-start"
+                            iconName: page.playing ? "media-playback-pause" : "media-playback-start"
                             onClicked: page.togglePlayback()
                         }
 
@@ -395,9 +395,9 @@ Page {
                             Layout.fillHeight: true
                             property bool dragging: false
                             property real dragFraction: 0
-                            property real fraction: player.duration > 0 ? Math.min(1, player.position / player.duration) : 0
+                            property real fraction: page.pb.duration > 0 ? Math.min(1, page.pb.position / page.pb.duration) : 0
                             property real shownFraction: (dragging || settle.running) ? dragFraction : fraction
-                            property real shownPosition: shownFraction * player.duration
+                            property real shownPosition: shownFraction * page.pb.duration
 
                             Timer {
                                 id: settle
@@ -432,7 +432,7 @@ Page {
 
                             MouseArea {
                                 anchors.fill: parent
-                                enabled: player.duration > 0
+                                enabled: page.pb.duration > 0
                                 preventStealing: true
 
                                 function fractionAt(position) {
@@ -446,7 +446,7 @@ Page {
                                 }
                                 onPositionChanged: seekBar.dragFraction = fractionAt(mouse.x)
                                 onReleased: {
-                                    player.seek(seekBar.dragFraction * player.duration);
+                                    player.seek(seekBar.dragFraction * page.pb.duration);
                                     seekBar.dragging = false;
                                     settle.restart();
                                 }
@@ -455,7 +455,7 @@ Page {
                         }
 
                         Label {
-                            text: page.formatTime(player.duration)
+                            text: page.formatTime(page.pb.duration)
                             color: "white"
                             textSize: Label.Small
                         }

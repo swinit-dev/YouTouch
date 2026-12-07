@@ -572,8 +572,9 @@ def _direct(url):
 
 
 def _streams_from(data):
-    if (data.get("playabilityStatus") or {}).get("status") != "OK":
-        raise ValueError("not playable")
+    status = data.get("playabilityStatus") or {}
+    if status.get("status") != "OK":
+        raise ValueError("%s: %s" % (status.get("status"), (status.get("reason") or "")[:80]))
     streaming = data.get("streamingData") or {}
     muxed = {}
     for fmt in streaming.get("formats") or []:
@@ -593,7 +594,14 @@ def _streams_from(data):
     elif formats:
         url = formats[-1]["url"]
     else:
-        raise ValueError("no direct stream")
+        raise ValueError(
+            "no direct stream (muxed=%d, adaptive=%d, hls=%s)"
+            % (
+                len(streaming.get("formats") or []),
+                len(streaming.get("adaptiveFormats") or []),
+                "yes" if manifest else "no",
+            )
+        )
     details = data.get("videoDetails") or {}
     return {
         "url": url,
@@ -606,10 +614,10 @@ def _streams_from(data):
 
 
 def player_streams(video_id):
-    last = None
+    reasons = []
     for client in PLAYER_CLIENTS:
         try:
             return _streams_from(_player_request(video_id, client))
         except Exception as exc:
-            last = exc
-    raise ValueError("fast stream lookup failed: %s" % last)
+            reasons.append("%s: %s" % (client["name"], exc))
+    raise ValueError("fast stream lookup failed | " + " | ".join(reasons))

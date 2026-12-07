@@ -120,7 +120,7 @@ Item {
             height: list.height
             readonly property bool current: ListView.isCurrentItem
             readonly property bool mine: card.current && tab.pb.active && tab.pb.video.videoId === model.videoId
-            readonly property bool started: card.mine && tab.pb.engine.position > 0
+            readonly property bool started: card.mine && tab.pb.position > 0
 
             Rectangle {
                 anchors.fill: parent
@@ -138,7 +138,7 @@ Item {
             VideoOutput {
                 anchors.fill: parent
                 visible: card.started
-                source: tab.pb.engine
+                source: card.mine ? tab.pb.engine : null
                 fillMode: VideoOutput.PreserveAspectFit
             }
 

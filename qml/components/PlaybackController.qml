@@ -28,39 +28,55 @@ Item {
     readonly property bool active: controller.video.videoId !== ""
     readonly property bool localMedia: !!controller.video.localFile
     readonly property bool audioOnly: controller.video.localKind === "audio"
-    readonly property bool playing: player.playbackState === MediaPlayer.PlayingState
-    property alias engine: player
+    property var engine: idle
+    readonly property real duration: controller.engine.duration
+    readonly property real position: controller.engine.position
+    readonly property bool playing: controller.engine.playbackState === MediaPlayer.PlayingState
     signal toastRequested(string text)
 
     MediaPlayer {
-        id: player
-        audioRole: MediaPlayer.MusicRole
+        id: idle
+    }
 
-        onStatusChanged: {
-            if (status === MediaPlayer.Loaded || status === MediaPlayer.Buffered) {
-                controller.applySpeed();
-            } else if (status === MediaPlayer.EndOfMedia) {
-                controller.finished();
-            }
-        }
+    Component {
+        id: engineComponent
 
-        onPlaybackStateChanged: {
-            if (playbackState === MediaPlayer.PlayingState) {
-                controller.applySpeed();
-                controller.recordHistory();
-            } else {
-                controller.saveProgress(false);
-            }
-        }
+        MediaPlayer {
+            id: self
+            audioRole: MediaPlayer.MusicRole
 
-        onErrorChanged: {
-            if (error === MediaPlayer.NoError) {
-                return;
+            onStatusChanged: {
+                if (controller.engine !== self) {
+                    return;
+                }
+                if (status === MediaPlayer.Loaded || status === MediaPlayer.Buffered) {
+                    controller.applySpeed();
+                } else if (status === MediaPlayer.EndOfMedia) {
+                    controller.finished();
+                }
             }
-            if (controller.fastSource && !controller.slowTried) {
-                controller.retrySlow();
-            } else {
-                controller.errorText = "Player error: " + errorString;
+
+            onPlaybackStateChanged: {
+                if (controller.engine !== self) {
+                    return;
+                }
+                if (playbackState === MediaPlayer.PlayingState) {
+                    controller.applySpeed();
+                    controller.recordHistory();
+                } else {
+                    controller.saveProgress(false);
+                }
+            }
+
+            onErrorChanged: {
+                if (controller.engine !== self || error === MediaPlayer.NoError) {
+                    return;
+                }
+                if (controller.fastSource && !controller.slowTried) {
+                    controller.retrySlow();
+                } else {
+                    controller.errorText = "Player error: " + errorString;
+                }
             }
         }
     }
@@ -105,7 +121,7 @@ Item {
         id: reapplyTimer
         interval: 400
         onTriggered: {
-            player.playbackRate = controller.wantedRate();
+            controller.engine.playbackRate = controller.wantedRate();
             controller.probeTime = 0;
         }
     }
@@ -116,6 +132,20 @@ Item {
         running: controller.playing && controller.wantedRate() !== 1
         onRunningChanged: controller.probeTime = 0
         onTriggered: controller.probeSpeed()
+    }
+
+    function newEngine() {
+        controller.engine = engineComponent.createObject(controller);
+    }
+
+    function dropEngine() {
+        var old = controller.engine;
+        if (old === idle) {
+            return;
+        }
+        controller.engine = idle;
+        old.stop();
+        old.destroy();
     }
 
     function pageActive(value) {
@@ -135,7 +165,7 @@ Item {
     }
 
     function knownDuration() {
-        return player.duration > 0 ? player.duration : controller.parseDuration(controller.video.duration);
+        return controller.engine.duration > 0 ? controller.engine.duration : controller.parseDuration(controller.video.duration);
     }
 
     function meta() {
@@ -168,6 +198,7 @@ Item {
         controller.stopSession();
         controller.session = controller.session + 1;
         var current = controller.session;
+        controller.newEngine();
         controller.video = video;
         controller.shortMode = !!asShort;
         controller.loading = true;
@@ -199,8 +230,7 @@ Item {
         }
         controller.saveProgress(true);
         controller.session = controller.session + 1;
-        player.stop();
-        player.source = "";
+        controller.dropEngine();
         controller.loading = false;
         controller.resumeAt = 0;
         controller.video = {videoId: ""};
@@ -209,8 +239,8 @@ Item {
     function begin(current) {
         if (controller.localMedia) {
             controller.loading = false;
-            player.source = "file://" + controller.video.localFile;
-            player.play();
+            controller.engine.source = "file://" + controller.video.localFile;
+            controller.engine.play();
             return;
         }
         if (!controller.video.title) {
@@ -260,9 +290,11 @@ Item {
         controller.slowTried = true;
         controller.fastSource = false;
         controller.loading = true;
-        if (player.position > 5000) {
-            controller.resumeAt = player.position;
+        if (controller.engine.position > 5000) {
+            controller.resumeAt = controller.engine.position;
         }
+        controller.dropEngine();
+        controller.newEngine();
         console.log("[youtouch] fast stream failed, retrying with the full resolver");
         controller.resolve(controller.session, true);
     }
@@ -279,24 +311,24 @@ Item {
             }
         }
         controller.qualityIndex = index;
-        player.source = index === 0 ? controller.defaultUrl : controller.formats[index - 1].url;
+        controller.engine.source = index === 0 ? controller.defaultUrl : controller.formats[index - 1].url;
         controller.applySpeed();
-        player.play();
+        controller.engine.play();
     }
 
     function chooseQuality(index) {
         controller.qualityIndex = index;
-        controller.resumeAt = player.position;
+        controller.resumeAt = controller.engine.position;
         controller.resumeAttempts = 0;
-        player.source = index === 0 ? controller.defaultUrl : controller.formats[index - 1].url;
-        player.play();
+        controller.engine.source = index === 0 ? controller.defaultUrl : controller.formats[index - 1].url;
+        controller.engine.play();
     }
 
     function tryResume() {
         if (controller.resumeAt <= 0) {
             return;
         }
-        if (player.position >= controller.resumeAt - 2000 && controller.resumeAttempts > 0) {
+        if (controller.engine.position >= controller.resumeAt - 2000 && controller.resumeAttempts > 0) {
             controller.resumeAt = 0;
             return;
         }
@@ -305,24 +337,24 @@ Item {
             controller.resumeAt = 0;
             return;
         }
-        if (player.seekable && player.duration > 0) {
-            player.seek(controller.resumeAt);
+        if (controller.engine.seekable && controller.engine.duration > 0) {
+            controller.engine.seek(controller.resumeAt);
         }
     }
 
     function togglePlayback() {
-        if (player.playbackState === MediaPlayer.PlayingState) {
-            player.pause();
+        if (controller.engine.playbackState === MediaPlayer.PlayingState) {
+            controller.engine.pause();
         } else {
-            player.play();
+            controller.engine.play();
         }
     }
 
     function skip(milliseconds) {
-        if (player.duration <= 0) {
+        if (controller.engine.duration <= 0) {
             return;
         }
-        player.seek(Math.max(0, Math.min(player.duration, player.position + milliseconds)));
+        controller.engine.seek(Math.max(0, Math.min(controller.engine.duration, controller.engine.position + milliseconds)));
     }
 
     function wantedRate() {
@@ -336,22 +368,22 @@ Item {
 
     function applySpeed() {
         var rate = controller.wantedRate();
-        if (player.playbackRate !== rate) {
+        if (controller.engine.playbackRate !== rate) {
             console.log("[youtouch] setting playback rate to " + rate);
-            player.playbackRate = rate;
+            controller.engine.playbackRate = rate;
         }
     }
 
     function reapplySpeed() {
         console.log("[youtouch] reapplying playback rate");
-        player.playbackRate = 1;
+        controller.engine.playbackRate = 1;
         reapplyTimer.restart();
     }
 
     function probeSpeed() {
         var rate = controller.wantedRate();
         var now = Date.now();
-        var position = player.position;
+        var position = controller.engine.position;
         if (controller.probeTime > 0) {
             var wall = now - controller.probeTime;
             var media = position - controller.probePosition;
@@ -365,7 +397,7 @@ Item {
                     } else {
                         controller.app.speedUnsupported = true;
                         controller.app.speedIndex = 2;
-                        player.playbackRate = 1;
+                        controller.engine.playbackRate = 1;
                         controller.toastRequested("The system media player does not support changing the speed");
                     }
                 } else {
@@ -395,7 +427,7 @@ Item {
         if (!controller.active || controller.shortMode || controller.loading || controller.errorText !== "" || controller.resumeAt > 0) {
             return;
         }
-        var position = player.position;
+        var position = controller.engine.position;
         var duration = controller.knownDuration();
         if (position < 5000) {
             return;
@@ -418,8 +450,8 @@ Item {
             controller.py.call("backend.progress_clear", [controller.video.videoId], function(reply) {});
         }
         if (controller.app.autoRepeat || controller.shortMode) {
-            player.stop();
-            player.play();
+            controller.engine.stop();
+            controller.engine.play();
         } else if (controller.pageCount === 0) {
             Qt.callLater(controller.stopSession);
         }

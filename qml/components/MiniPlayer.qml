@@ -27,7 +27,7 @@ Rectangle {
     VideoOutput {
         anchors.fill: parent
         visible: mini.shown && !mini.playback.audioOnly
-        source: mini.playback.engine
+        source: (mini.shown && !mini.playback.audioOnly) ? mini.playback.engine : null
         fillMode: VideoOutput.PreserveAspectFit
     }
 
@@ -94,7 +94,7 @@ Rectangle {
             bottom: parent.bottom
         }
         height: units.dp(3)
-        width: mini.playback.engine.duration > 0 ? parent.width * Math.min(1, mini.playback.engine.position / mini.playback.engine.duration) : 0
+        width: mini.playback.duration > 0 ? parent.width * Math.min(1, mini.playback.position / mini.playback.duration) : 0
         color: "#e62117"
     }
 }
