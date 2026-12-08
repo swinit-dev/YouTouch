@@ -22,6 +22,8 @@ QtObject {
     property bool feedDisabled: false
     property bool autoRepeat: false
     property string ytdlpChannel: "stable"
+    property string innerpyBranch: "stable"
+    property var engineOrder: ["innerpy", "ytdlp", "frontends"]
     property string quickjsArch: ""
     property string deviceArch: ""
     readonly property string effectiveArch: app.quickjsArch !== "" ? app.quickjsArch : app.deviceArch
@@ -57,6 +59,8 @@ QtObject {
         app.feedDisabled = settings.feedDisabled;
         app.autoRepeat = settings.autoRepeat;
         app.ytdlpChannel = settings.ytdlpChannel;
+        app.innerpyBranch = settings.innerpyBranch;
+        app.engineOrder = settings.engineOrder;
         app.quickjsArch = settings.quickjsArch;
         app.deviceArch = settings.deviceArch;
         app.quickjsRelease = settings.quickjsRelease;
