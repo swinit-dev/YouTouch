@@ -44,6 +44,47 @@ MainView {
         onActivated: app.openSettings()
     }
 
+    property string lastLink: ""
+    property double lastLinkTime: 0
+
+    function linkFrom(text) {
+        return /^https?:\/\//i.test(String(text)) ? String(text) : "";
+    }
+
+    function deliverLink(link) {
+        var now = Date.now();
+        if (link === root.lastLink && now - root.lastLinkTime < 3000) {
+            return;
+        }
+        root.lastLink = link;
+        root.lastLinkTime = now;
+        app.receiveLink(link);
+    }
+
+    Connections {
+        target: UriHandler
+        onOpened: {
+            for (var i = 0; i < uris.length; i++) {
+                var link = root.linkFrom(uris[i]);
+                if (link !== "") {
+                    root.deliverLink(link);
+                    return;
+                }
+            }
+        }
+    }
+
+    Component.onCompleted: {
+        var launchArgs = Qt.application.arguments;
+        for (var i = launchArgs.length - 1; i >= 0; i--) {
+            var link = root.linkFrom(launchArgs[i]);
+            if (link !== "") {
+                root.deliverLink(link);
+                break;
+            }
+        }
+    }
+
     Connections {
         target: ContentHub
         onShareRequested: {

@@ -98,8 +98,11 @@ _resolver_lock = threading.Lock()
 _url_cache = {}
 _inflight = {}
 _inflight_lock = threading.Lock()
-_fast = {"failures": 0}
+_fast = {"failures": 0, "paused_until": 0.0}
+_short_failed = {}
 FAST_FAILURE_LIMIT = 3
+FAST_PAUSE_SECONDS = 60
+SHORT_FAILURE_TTL = 600
 _subscriptions = {"pool": [], "seen": set(), "offset": 0, "streams": {}}
 _subscriptions_lock = threading.Lock()
 _active_downloads = set()
@@ -380,17 +383,23 @@ def _resolve_ytdlp(video_id):
     }
 
 
-def _resolve_innerpy(video_id):
-    if _fast["failures"] >= FAST_FAILURE_LIMIT:
-        return {"error": "InnerPy was skipped after repeated failures"}
+def _resolve_innerpy(video_id, wide=False):
+    if _fast["paused_until"] > time.time():
+        return {"error": "InnerPy is paused for a moment after repeated failures"}
     started = time.time()
     try:
-        reply = source.player_streams(video_id)
+        reply = source.player_streams(video_id, wide)
     except source.NotInstalled as exc:
         return {"error": str(exc)}
+    except source.Unavailable as exc:
+        _log("InnerPy cannot play %s: %s" % (video_id, exc))
+        return {"error": "InnerPy: %s" % exc}
     except Exception as exc:
         _fast["failures"] += 1
         _log("InnerPy resolve failed (%d): %s" % (_fast["failures"], exc))
+        if _fast["failures"] >= FAST_FAILURE_LIMIT:
+            _fast["failures"] = 0
+            _fast["paused_until"] = time.time() + FAST_PAUSE_SECONDS
         return {"error": "InnerPy: %s" % exc}
     _fast["failures"] = 0
     reply["fast"] = True
@@ -404,6 +413,16 @@ def _resolve_frontends(video_id):
     if "url" in reply:
         reply.setdefault("height", 0)
         reply.setdefault("formats", [])
+    return reply
+
+
+def _resolve_short(video_id, slow):
+    """Shorts only use InnerPy: yt-dlp is too slow for a swipe feed."""
+    if slow:
+        return {"error": "This Short could not be played"}
+    reply = _resolve_innerpy(video_id, wide=True)
+    if "url" not in reply:
+        _short_failed[video_id] = time.time()
     return reply
 
 
@@ -424,13 +443,25 @@ def _resolve_full(video_id, slow):
     return {"error": " | ".join(errors)}
 
 
-def resolve(video_id, slow=False):
+def _short_known_bad(video_id):
+    failed_at = _short_failed.get(video_id)
+    if failed_at is None:
+        return False
+    if time.time() - failed_at < SHORT_FAILURE_TTL:
+        return True
+    del _short_failed[video_id]
+    return False
+
+
+def resolve(video_id, slow=False, short=False):
     if slow:
         _url_cache.pop(video_id, None)
     cached = _cache_get(video_id)
     if cached:
         _log("resolve served from cache")
         return cached
+    if short and not slow and _short_known_bad(video_id):
+        return {"error": "This Short could not be played"}
     with _inflight_lock:
         event = _inflight.get(video_id)
         owner = event is None
@@ -443,7 +474,7 @@ def resolve(video_id, slow=False):
         if cached:
             return cached
     try:
-        reply = _resolve_full(video_id, bool(slow))
+        reply = _resolve_short(video_id, bool(slow)) if short else _resolve_full(video_id, bool(slow))
         if "url" in reply:
             _cache_put(video_id, reply)
         return reply
@@ -454,10 +485,10 @@ def resolve(video_id, slow=False):
             event.set()
 
 
-def prefetch(video_id):
-    if _cache_get(video_id) or video_id in _inflight:
+def prefetch(video_id, short=False):
+    if _cache_get(video_id) or video_id in _inflight or (short and _short_known_bad(video_id)):
         return {"started": False}
-    threading.Thread(target=resolve, args=(video_id,), daemon=True).start()
+    threading.Thread(target=resolve, args=(video_id, False, bool(short)), daemon=True).start()
     return {"started": True}
 
 
@@ -862,6 +893,8 @@ def update_innerpy(branch=""):
         json.dump({"branch": branch, "commit": latest}, handle)
     _url_cache.clear()
     _fast["failures"] = 0
+    _fast["paused_until"] = 0.0
+    _short_failed.clear()
     _log("InnerPy installed: %s (%s, %s)" % (version, branch, latest[:7]))
     return {"status": "updated", "version": version}
 

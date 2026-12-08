@@ -23,7 +23,7 @@ QtObject {
     property bool autoRepeat: false
     property string ytdlpChannel: "stable"
     property string innerpyBranch: "stable"
-    property var engineOrder: ["innerpy", "ytdlp", "frontends"]
+    property var engineOrder: ["ytdlp", "innerpy", "frontends"]
     property string quickjsArch: ""
     property string deviceArch: ""
     readonly property string effectiveArch: app.quickjsArch !== "" ? app.quickjsArch : app.deviceArch
@@ -115,9 +115,9 @@ QtObject {
         app.stack.push(Qt.resolvedUrl("../pages/PlayerPage.qml"), {app: app});
     }
 
-    function prefetch(videoId) {
+    function prefetch(videoId, isShort) {
         if (videoId) {
-            app.py.call("backend.prefetch", [videoId], function(reply) {});
+            app.py.call("backend.prefetch", [videoId, !!isShort], function(reply) {});
         }
     }
 

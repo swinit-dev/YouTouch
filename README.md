@@ -44,13 +44,15 @@
 - Desktop friendly: wide layouts, keyboard shortcuts and responsive resizing
 - No Google account and no API key required
 - Updatable components: update or remove InnerPy (Stable, Nightly or Dev), yt-dlp (Stable, Nightly or Master) and QuickJS-NG (any architecture and release) from the Settings page, or update all of them at once, without waiting for an app update
-- Choose the order of the playback engines (InnerPy, yt-dlp, Piped / Invidious) in Settings
+- Choose the order of the playback engines (yt-dlp, InnerPy, Piped / Invidious) in Settings
+- Opens YouTube links from other apps (video, Shorts, channel and youtu.be links) directly in YouTouch
 
 ## How it works
 
 - Search, channels, Shorts and category listings use [InnerPy](https://github.com/InnerPy/InnerPy), an independent library for YouTube's InnerTube API that the app downloads and updates.
-- Playback links are resolved by the engines you order in Settings. The default order is InnerPy, then [yt-dlp](https://github.com/yt-dlp/yt-dlp) (which uses [QuickJS-NG](https://github.com/quickjs-ng/quickjs) as its JavaScript runtime), then public Piped and Invidious instances. When an engine fails, the next one is tried.
+- Playback links are resolved by the engines you order in Settings. The default order is [yt-dlp](https://github.com/yt-dlp/yt-dlp) (which uses [QuickJS-NG](https://github.com/quickjs-ng/quickjs) as its JavaScript runtime, and starts resolving the moment you touch a video), then InnerPy, then public Piped and Invidious instances. When an engine fails, the next one is tried. Putting InnerPy first starts videos faster when it works, but a failure adds its waiting time before the next engine starts.
 - InnerPy cannot decipher signatures, so videos that only offer separate video and audio streams, or ciphered ones, are resolved by the next engine.
+- Shorts only use InnerPy, because yt-dlp is too slow for a swipe feed. Shorts that InnerPy cannot play are skipped automatically.
 - Video is played with the system media player (media-hub).
 - The QML interface talks to the Python backend through PyOtherSide.
 
@@ -99,6 +101,7 @@ YouTouch has no YouTube accounts, no analytics and no telemetry. The local accou
 ## Known limitations
 
 - YouTube changes its protections often. If a video stops playing, use Update all in Settings first.
+- Some Shorts cannot be played and are skipped, because only InnerPy resolves them.
 - Some videos may fail to resolve (restricted, region-locked, or affected by YouTube changes).
 - Background audio is not implemented yet.
 - ARMHF builds are provided without testing on a physical device.

@@ -10,7 +10,8 @@
         "youtouch": {
             "apparmor": "yt.swinit-dev.apparmor",
             "desktop": "yt.swinit-dev.desktop",
-            "content-hub": "yt.swinit-dev.content-hub.json"
+            "content-hub": "yt.swinit-dev.content-hub.json",
+            "urls": "yt.swinit-dev.url-dispatcher"
         }
     }
 }

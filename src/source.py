@@ -16,6 +16,7 @@ HELP = "InnerPy is not installed. Open Settings and tap Update InnerPy."
 MIN_PYTHON = (3, 8)
 STREAM_MAX_HEIGHT = 720
 STREAM_TIMEOUT = 6.0
+WIDE_CLIENTS = ("ANDROID_VR", "IOS", "ANDROID")
 
 _lock = threading.Lock()
 _directory = ""
@@ -26,6 +27,10 @@ _error = ""
 
 class NotInstalled(RuntimeError):
     pass
+
+
+class Unavailable(ValueError):
+    """The video cannot be played through InnerPy (a per-video condition)."""
 
 
 def init(directory):
@@ -203,13 +208,25 @@ def _is_mp4(fmt):
     return fmt.mime_type.startswith("video/mp4") and "mp4a" in fmt.mime_type
 
 
-def player_streams(video_id):
-    """Look up one playable URL. Raises when only separate audio and video exist."""
-    response = client().streams(video_id, timeout=STREAM_TIMEOUT)
+def player_streams(video_id, wide=False):
+    """Look up one playable URL.
+
+    Raises ``Unavailable`` when this particular video cannot be played with a
+    single URL (private, restricted, ciphered, or video and audio only come
+    separately). Other errors (network, rate limit) are not about the video.
+    With *wide*, one more player client is tried.
+    """
+    library = _library()
+    try:
+        response = client().streams(
+            video_id, WIDE_CLIENTS if wide else None, timeout=STREAM_TIMEOUT
+        )
+    except (library.PlayabilityError, library.NoStreamError) as exc:
+        raise Unavailable(str(exc))
     streaming = response.streaming
     url = streaming.best_url(max_height=STREAM_MAX_HEIGHT)
     if not url:
-        raise ValueError(
+        raise Unavailable(
             "no single-URL stream (%s: video and audio only come separately)" % response.client
         )
     muxed = {}

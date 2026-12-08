@@ -27,7 +27,7 @@ DEFAULTS = {
     "quickjsArch": "",
     "quickjsRelease": "latest",
     "innerpyBranch": "stable",
-    "engineOrder": list(ENGINES),
+    "engineOrder": ["ytdlp", "innerpy", "frontends"],
 }
 
 _path = None

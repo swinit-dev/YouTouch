@@ -13,11 +13,20 @@ Item {
     property int moreJob: 0
     property string nextToken: ""
     property string errorText: ""
+    property bool skipping: false
+    property bool waitingNext: false
     property var seen: ({})
     readonly property var pb: tab.app.playback
 
+    readonly property int prefetchAhead: 2
+
     ListModel {
         id: shorts
+    }
+
+    Connections {
+        target: tab.pb
+        onShortUnavailable: tab.skip(videoId)
     }
 
     function append(items) {
@@ -49,11 +58,31 @@ Item {
             thumbnail: item.thumbnail,
             duration: item.duration
         }, true);
-        if (index + 1 < shorts.count) {
-            tab.app.prefetch(shorts.get(index + 1).videoId);
+        for (var ahead = 1; ahead <= prefetchAhead; ahead++) {
+            if (index + ahead < shorts.count) {
+                tab.app.prefetch(shorts.get(index + ahead).videoId, true);
+            }
         }
         if (index >= shorts.count - 3) {
             tab.loadMore();
+        }
+    }
+
+    function skip(videoId) {
+        var index = list.currentIndex;
+        if (!tab.active || index < 0 || index >= shorts.count || shorts.get(index).videoId !== videoId) {
+            return;
+        }
+        tab.skipping = true;
+        shorts.remove(index);
+        tab.skipping = false;
+        if (index < shorts.count) {
+            tab.play(index);
+        } else if (tab.nextToken !== "") {
+            tab.waitingNext = true;
+            tab.loadMore();
+        } else {
+            tab.errorText = "No more Shorts to show.";
         }
     }
 
@@ -100,8 +129,13 @@ Item {
                 tab.nextToken = "";
                 return;
             }
-            tab.append(reply.items);
+            var added = tab.append(reply.items);
             tab.nextToken = reply.next;
+            if (tab.waitingNext && added > 0) {
+                tab.waitingNext = false;
+                list.currentIndex = shorts.count - added;
+                tab.play(list.currentIndex);
+            }
         });
     }
 
@@ -131,7 +165,11 @@ Item {
         highlightMoveDuration: 250
         cacheBuffer: 0
         model: shorts
-        onCurrentIndexChanged: tab.play(currentIndex)
+        onCurrentIndexChanged: {
+            if (!tab.skipping) {
+                tab.play(currentIndex);
+            }
+        }
 
         delegate: Item {
             id: card

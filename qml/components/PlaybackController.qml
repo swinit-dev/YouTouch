@@ -33,6 +33,7 @@ Item {
     readonly property real position: controller.engine.position
     readonly property bool playing: controller.engine.playbackState === MediaPlayer.PlayingState
     signal toastRequested(string text)
+    signal shortUnavailable(string videoId)
 
     MediaPlayer {
         id: idle
@@ -76,6 +77,9 @@ Item {
                     controller.retrySlow();
                 } else {
                     controller.errorText = "Player error: " + errorString;
+                    if (controller.shortMode) {
+                        controller.shortUnavailable(controller.video.videoId);
+                    }
                 }
             }
         }
@@ -284,13 +288,16 @@ Item {
     }
 
     function resolve(current, slow) {
-        controller.app.request("resolve", [controller.video.videoId, !!slow], function(reply) {
+        controller.app.request("resolve", [controller.video.videoId, !!slow, controller.shortMode], function(reply) {
             if (current !== controller.session) {
                 return;
             }
             controller.loading = false;
             if (reply.error) {
                 controller.errorText = reply.error;
+                if (controller.shortMode) {
+                    controller.shortUnavailable(controller.video.videoId);
+                }
                 return;
             }
             if (!controller.video.title && reply.title) {
