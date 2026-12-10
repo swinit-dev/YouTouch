@@ -7,6 +7,9 @@ New features
 - Miniplayer: leaving the Player keeps the video playing in a small window at the bottom right. Tap it to go back to the Player, or close it
 - Background audio: playback keeps going with the screen off or while you use other apps
 - New Shorts tab (replaces Downloads in the bottom bar), with an endless vertical feed
+- Shorts controls: Like, Dislike and Share on the side, plus the channel with a Subscribe button. Disliking a Short also skips it
+- Shorts "For you": the feed follows your likes and dislikes, like the Home tab, and never shows Shorts you disliked
+- Shorts links (youtube.com/shorts/...) open in the Shorts tab, right at that Short
 - Downloads moved to Me, as its own page
 - Swipe a playlist to the left to rename it, without opening it
 - Opening YouTube links from the search bar is now on by default. The paste button next to the search bar was removed: paste the link into the field and press Enter

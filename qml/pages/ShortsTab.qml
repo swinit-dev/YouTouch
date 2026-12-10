@@ -1,6 +1,8 @@
 import QtQuick 2.12
 import QtMultimedia 5.12
 import Lomiri.Components 1.3
+import Lomiri.Components.Popups 1.3
+import "../components"
 
 Item {
     id: tab
@@ -16,6 +18,11 @@ Item {
     property bool skipping: false
     property bool waitingNext: false
     property var seen: ({})
+    property string pendingStart: ""
+    property bool pinned: false
+    property int rating: 0
+    property bool subscribed: false
+    readonly property string currentId: list.currentIndex >= 0 && list.currentIndex < shorts.count ? shorts.get(list.currentIndex).videoId : ""
     readonly property var pb: tab.app.playback
 
     readonly property int prefetchAhead: 2
@@ -49,6 +56,10 @@ Item {
             return;
         }
         var item = shorts.get(index);
+        tab.refreshState(item.videoId, item.channelId);
+        if (item.channelId === "") {
+            tab.loadInfo(item.videoId);
+        }
         tab.pb.open({
             videoId: item.videoId,
             title: item.title,
@@ -86,6 +97,186 @@ Item {
         }
     }
 
+    function emptyItem(videoId) {
+        return {
+            videoId: videoId,
+            title: "",
+            channel: "",
+            channelId: "",
+            channelAvatar: "",
+            duration: "",
+            thumbnail: "https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg",
+            meta: "",
+            published: "",
+            file: "",
+            kind: ""
+        };
+    }
+
+    function indexOfVideo(videoId) {
+        for (var i = 0; i < shorts.count; i++) {
+            if (shorts.get(i).videoId === videoId) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    function loadInfo(videoId) {
+        tab.app.request("video_info", [videoId], function(reply) {
+            if (reply.error || !reply.video) {
+                return;
+            }
+            var index = tab.indexOfVideo(videoId);
+            if (index < 0) {
+                return;
+            }
+            var item = shorts.get(index);
+            if (item.title === "") {
+                shorts.setProperty(index, "title", reply.video.title);
+            }
+            shorts.setProperty(index, "channel", reply.video.channel);
+            shorts.setProperty(index, "channelId", reply.video.channelId);
+            shorts.setProperty(index, "channelAvatar", reply.video.channelAvatar);
+            if (tab.currentId === videoId) {
+                tab.refreshState(videoId, reply.video.channelId);
+            }
+        });
+    }
+
+    function refreshState(videoId, channelId) {
+        tab.rating = 0;
+        tab.subscribed = false;
+        tab.app.py.call("backend.library_state", [videoId, channelId || ""], function(state) {
+            try {
+                if (tab.currentId === videoId) {
+                    tab.rating = state.rating;
+                    tab.subscribed = state.subscribed;
+                }
+            } catch (error) {
+                console.log("[youtouch] short state dropped: " + error);
+            }
+        });
+    }
+
+    function currentMeta() {
+        var item = shorts.get(list.currentIndex);
+        return {
+            title: item.title,
+            channel: item.channel,
+            channelId: item.channelId,
+            channelAvatar: item.channelAvatar,
+            thumbnail: item.thumbnail,
+            duration: item.duration
+        };
+    }
+
+    function rate(value) {
+        if (tab.currentId === "") {
+            return;
+        }
+        var videoId = tab.currentId;
+        var target = tab.rating === value ? 0 : value;
+        tab.app.py.call("backend.rate", [videoId, target, tab.currentMeta()], function(reply) {
+            try {
+                tab.app.libraryChanged();
+                if (reply.rating === -1) {
+                    tab.skip(videoId);
+                } else if (tab.currentId === videoId) {
+                    tab.rating = reply.rating;
+                }
+            } catch (error) {
+                console.log("[youtouch] short rate dropped: " + error);
+            }
+        });
+    }
+
+    function toggleSubscription() {
+        var item = shorts.get(list.currentIndex);
+        if (!item || item.channelId === "") {
+            toast.show("Channel not loaded yet");
+            return;
+        }
+        var videoId = item.videoId;
+        tab.app.py.call("backend.toggle_subscription", [item.channelId, item.channel, item.channelAvatar], function(reply) {
+            try {
+                if (tab.currentId === videoId) {
+                    tab.subscribed = reply.subscribed;
+                }
+                tab.app.libraryChanged();
+            } catch (error) {
+                console.log("[youtouch] short subscribe dropped: " + error);
+            }
+        });
+    }
+
+    function shortUrl() {
+        return "https://www.youtube.com/shorts/" + tab.currentId;
+    }
+
+    function copyLink() {
+        clipboardHelper.text = tab.shortUrl();
+        clipboardHelper.selectAll();
+        clipboardHelper.copy();
+        toast.show("Link copied");
+    }
+
+    function shareLink() {
+        tab.app.stack.push(Qt.resolvedUrl("ShareLinkPage.qml"), {app: tab.app, link: tab.shortUrl()});
+    }
+
+    function openShare() {
+        if (tab.currentId === "") {
+            return;
+        }
+        var dialog = PopupUtils.open(Qt.resolvedUrl("../components/ShareDialog.qml"), tab, {});
+        dialog.copyRequested.connect(tab.copyLink);
+        dialog.shareRequested.connect(tab.shareLink);
+    }
+
+    function openChannel() {
+        var item = shorts.get(list.currentIndex);
+        if (item && item.channelId !== "") {
+            tab.app.openChannel({channelId: item.channelId, name: item.channel, avatar: item.channelAvatar});
+        }
+    }
+
+    function startWith(videoId) {
+        tab.pendingStart = videoId;
+        if (tab.active) {
+            tab.consumeStart();
+        }
+    }
+
+    function consumeStart() {
+        var videoId = tab.pendingStart;
+        tab.pendingStart = "";
+        if (videoId === "") {
+            return;
+        }
+        var seen = tab.seen;
+        tab.skipping = true;
+        var existing = tab.indexOfVideo(videoId);
+        var kept = existing >= 0 ? shorts.get(existing) : null;
+        var entry = kept ? {
+            videoId: kept.videoId, title: kept.title, channel: kept.channel, channelId: kept.channelId,
+            channelAvatar: kept.channelAvatar, duration: kept.duration, thumbnail: kept.thumbnail,
+            meta: kept.meta, published: kept.published, file: kept.file, kind: kept.kind
+        } : tab.emptyItem(videoId);
+        if (existing >= 0) {
+            shorts.remove(existing);
+        }
+        shorts.insert(0, entry);
+        seen[videoId] = true;
+        tab.seen = seen;
+        tab.pinned = true;
+        tab.errorText = "";
+        list.currentIndex = 0;
+        list.positionViewAtBeginning();
+        tab.skipping = false;
+        tab.play(0);
+    }
+
     function cancelLoading() {
         tab.app.cancelRequest(tab.feedJob);
         tab.app.cancelRequest(tab.moreJob);
@@ -105,6 +296,11 @@ Item {
             tab.loaded = true;
             if (reply.error) {
                 tab.errorText = reply.error;
+                return;
+            }
+            if (tab.pinned) {
+                tab.append(reply.items);
+                tab.nextToken = reply.next;
                 return;
             }
             tab.pb.detachAll();
@@ -141,9 +337,13 @@ Item {
 
     onActiveChanged: {
         if (tab.active) {
+            var started = tab.pendingStart !== "";
+            if (started) {
+                tab.consumeStart();
+            }
             if (!tab.loaded) {
                 tab.load();
-            } else {
+            } else if (!started) {
                 tab.play(list.currentIndex);
             }
         } else {
@@ -232,7 +432,40 @@ Item {
                 visible: card.started && !tab.pb.playing
             }
 
+            Column {
+                id: sideActions
+                visible: card.current
+                anchors {
+                    right: parent.right
+                    rightMargin: units.gu(1)
+                    bottom: infoBar.top
+                    bottomMargin: units.gu(1)
+                }
+                spacing: units.gu(0.5)
+
+                ShortAction {
+                    label: "Like"
+                    iconName: "thumb-up"
+                    active: tab.rating === 1
+                    onClicked: tab.rate(1)
+                }
+
+                ShortAction {
+                    label: "Dislike"
+                    iconName: "thumb-down"
+                    active: tab.rating === -1
+                    onClicked: tab.rate(-1)
+                }
+
+                ShortAction {
+                    label: "Share"
+                    iconName: "share"
+                    onClicked: tab.openShare()
+                }
+            }
+
             Rectangle {
+                id: infoBar
                 anchors {
                     left: parent.left
                     right: parent.right
@@ -249,7 +482,61 @@ Item {
                         verticalCenter: parent.verticalCenter
                         margins: units.gu(2)
                     }
-                    spacing: units.gu(0.5)
+                    spacing: units.gu(1)
+
+                    Row {
+                        width: parent.width
+                        spacing: units.gu(1.5)
+                        visible: model.channel !== ""
+
+                        AvatarShape {
+                            id: channelAvatar
+                            width: units.gu(4.5)
+                            height: width
+                            imageSource: model.channelAvatar
+
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: tab.openChannel()
+                            }
+                        }
+
+                        Label {
+                            width: parent.width - channelAvatar.width - subscribeButton.width - units.gu(3)
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: model.channel
+                            color: "white"
+                            font.bold: true
+                            elide: Text.ElideRight
+
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: tab.openChannel()
+                            }
+                        }
+
+                        Rectangle {
+                            id: subscribeButton
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: subscribeLabel.width + units.gu(3)
+                            height: units.gu(4)
+                            radius: height / 2
+                            color: tab.subscribed ? "#40ffffff" : "white"
+
+                            Label {
+                                id: subscribeLabel
+                                anchors.centerIn: parent
+                                text: tab.subscribed ? "Subscribed" : "Subscribe"
+                                textSize: Label.Small
+                                color: tab.subscribed ? "white" : "black"
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: tab.toggleSubscription()
+                            }
+                        }
+                    }
 
                     Label {
                         width: parent.width
@@ -282,9 +569,18 @@ Item {
     Label {
         anchors.centerIn: parent
         width: parent.width - units.gu(4)
-        visible: tab.errorText !== "" || (tab.loaded && !tab.busy && shorts.count === 0)
+        visible: (tab.errorText !== "" && shorts.count === 0) || (tab.loaded && !tab.busy && shorts.count === 0)
         text: tab.errorText !== "" ? tab.errorText : "No Shorts found."
         wrapMode: Text.WordWrap
         horizontalAlignment: Text.AlignHCenter
+    }
+
+    Toast {
+        id: toast
+    }
+
+    TextEdit {
+        id: clipboardHelper
+        visible: false
     }
 }

@@ -43,6 +43,7 @@ QtObject {
 
     signal downloadChanged(string videoId)
     signal libraryChanged()
+    signal shortRequested(string videoId)
     signal dataReplaced()
     signal exportFinished(bool ok, string value)
 
@@ -137,9 +138,18 @@ QtObject {
         app.stack.push(Qt.resolvedUrl("../pages/ChannelPage.qml"), {app: app, channel: channel});
     }
 
+    function openShort(videoId) {
+        while (app.stack.depth > 1) {
+            app.stack.pop();
+        }
+        app.shortRequested(videoId);
+    }
+
     function openLink(text) {
         app.request("open_url", [text], function(reply) {
-            if (reply.type === "video") {
+            if (reply.type === "video" && reply.short) {
+                app.openShort(reply.videoId);
+            } else if (reply.type === "video") {
                 app.openVideoById(reply.videoId);
             } else if (reply.type === "channel") {
                 app.openChannel(reply.channel);

@@ -38,14 +38,14 @@
 - Offline downloads as video or audio (M4A, extracted without re-encoding), listed in Me > Downloads and played as Local media
 - Miniplayer: leave the Player and the video keeps playing in a small window at the bottom right
 - Background audio: playback continues with the screen off or the app in the background (depends on the system media service)
-- Shorts tab with an endless vertical feed
+- Shorts tab with an endless vertical feed, personalized by your likes and dislikes, with Like, Dislike, Share and Subscribe controls
 - Local account: username, picture and interests, stored only on your device
 - Export, import and reset of your local data from Settings
 - Desktop friendly: wide layouts, keyboard shortcuts and responsive resizing
 - No Google account and no API key required
 - Updatable components: update or remove InnerPy (Stable, Nightly or Dev), yt-dlp (Stable, Nightly or Master) and QuickJS-NG (any architecture and release) from the Settings page, or update all of them at once, without waiting for an app update
 - Choose the order of the playback engines (yt-dlp, InnerPy, Piped / Invidious) in Settings
-- Opens YouTube links from other apps (video, Shorts, channel and youtu.be links) directly in YouTouch
+- Opens YouTube links from other apps (video, channel and youtu.be links; Shorts open in the Shorts tab) directly in YouTouch
 
 ## How it works
 

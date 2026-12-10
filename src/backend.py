@@ -517,14 +517,33 @@ def prefetch(video_id, short=False):
     return {"started": True}
 
 
-def shorts_feed():
+SHORT_FALLBACK_QUERIES = ("#shorts", "funny #shorts", "satisfying #shorts")
+
+
+def _short_queries():
     interests = userdata.profile_get()["interests"]
-    queries = ["%s #shorts" % interest.lower() for interest in interests[:3]]
-    for fallback in ("#shorts", "funny #shorts", "satisfying #shorts"):
+    base = userdata.for_you_queries(userdata.preferences(), interests)
+    queries = []
+    for text in base:
+        text = text.replace(" videos", "").replace("popular", "").strip()
+        if text:
+            queries.append("%s #shorts" % text)
+    for fallback in SHORT_FALLBACK_QUERIES:
         if len(queries) >= 3:
             break
-        queries.append(fallback)
+        if fallback not in queries:
+            queries.append(fallback)
+    return queries[:3]
 
+
+def _rank_shorts(items):
+    disliked = userdata.disliked_ids()
+    kept = [item for item in _unique_videos(items) if item["videoId"] not in disliked]
+    return userdata.rank(kept, userdata.preferences(), False)
+
+
+def shorts_feed():
+    queries = _short_queries()
     cancel = _current_job()
 
     def load(text):
@@ -544,9 +563,7 @@ def shorts_feed():
     first = next((page for page in pages if page), None)
     if first is None:
         return {"error": "Could not load Shorts. Check your connection and try again."}
-    disliked = userdata.disliked_ids()
-    items = [item for item in _unique_videos(_interleave(groups)) if item["videoId"] not in disliked]
-    return {"items": items, "next": first["next"]}
+    return {"items": _rank_shorts(_interleave(groups)), "next": first["next"]}
 
 
 def shorts_more(token):
@@ -554,7 +571,7 @@ def shorts_more(token):
         page = source.shorts_more(token)
     except Exception as exc:
         return {"error": "Could not load more Shorts: %s" % exc}
-    return {"items": _unique_videos(page["items"]), "next": page["next"]}
+    return {"items": _rank_shorts(page["items"]), "next": page["next"]}
 
 
 def _channel_repo(channel):
@@ -1301,7 +1318,7 @@ def open_url(text):
     if not parsed:
         return {"type": "none"}
     if parsed["type"] == "video":
-        return {"type": "video", "videoId": parsed["id"]}
+        return {"type": "video", "videoId": parsed["id"], "short": bool(parsed.get("short"))}
     if parsed["type"] == "channel":
         return {"type": "channel", "channel": {"channelId": parsed["id"], "name": "", "avatar": ""}}
     try:

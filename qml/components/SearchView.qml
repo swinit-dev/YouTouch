@@ -113,6 +113,8 @@ Item {
             view.linkJob = 0;
             if (reply.error) {
                 view.errorText = reply.error;
+            } else if (reply.type === "video" && reply.short) {
+                view.app.openShort(reply.videoId);
             } else if (reply.type === "video") {
                 view.app.openVideoById(reply.videoId);
             } else if (reply.type === "channel") {

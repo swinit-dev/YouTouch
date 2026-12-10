@@ -59,6 +59,14 @@ Page {
         onActivated: shell.current = 3
     }
 
+    Connections {
+        target: shell.app
+        onShortRequested: {
+            shortsTab.startWith(videoId);
+            shell.current = 2;
+        }
+    }
+
     StackLayout {
         anchors {
             top: header.bottom
@@ -80,6 +88,7 @@ Page {
         }
 
         ShortsTab {
+            id: shortsTab
             app: shell.app
             active: shell.current === 2 && shell.active
         }
