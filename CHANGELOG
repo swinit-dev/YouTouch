@@ -1,4 +1,4 @@
-0.4.0 (2026-12-08)
+0.4.0 (2026-12-10)
 New features
 - InnerPy: YouTube search, channels, Shorts and video lookup now use InnerPy, an independent library that the app downloads and updates (Settings, with Stable, Nightly and Dev branches). It replaces the engine that was built into the app
 - Playback engines: choose the order of yt-dlp, InnerPy and Piped / Invidious in Settings (yt-dlp first by default, since it starts resolving the moment you touch a video). Each one is tried in turn when the one before fails
@@ -16,6 +16,8 @@ Bug fixes
 - Continue watching is now reliable on phones: resume retries until the video is really seekable, and progress is also saved when the app goes to the background
 - Fixed the first-run "Missing components!" downloading the ARM64 QuickJS-NG on ARMHF and AMD64 devices. Old wrong architecture and branch settings are cleaned up
 - Much faster video start: streams are now looked up directly when possible, videos start resolving the moment you touch them, and the player falls back to the full resolver if a stream fails
+- yt-dlp and the public frontends try IPv4 first again. Without it, phones on networks with a broken IPv6 route waited for a timeout on every connection, so videos looked like they were loading forever
+- yt-dlp no longer blocks every other video if one lookup gets stuck: the others give up after a minute and move on to the next engine
 - Videos that only offer separate video and audio streams are now handed to the next engine instead of failing
 - Shorts now only use InnerPy and are prefetched two videos ahead. Shorts that cannot be played are skipped instead of making the feed wait
 - InnerPy is no longer disabled for the whole session after a few failures: it is only paused for a minute, and videos it cannot play no longer count as failures

@@ -4,6 +4,7 @@ import os
 import platform
 import re
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -102,6 +103,7 @@ _fast = {"failures": 0, "paused_until": 0.0}
 _short_failed = {}
 FAST_FAILURE_LIMIT = 3
 FAST_PAUSE_SECONDS = 60
+RESOLVER_WAIT_SECONDS = 60
 SHORT_FAILURE_TTL = 600
 _subscriptions = {"pool": [], "seen": set(), "offset": 0, "streams": {}}
 _subscriptions_lock = threading.Lock()
@@ -116,12 +118,30 @@ def _log(message):
     print("[youtouch] " + message, file=sys.stderr, flush=True)
 
 
+_system_getaddrinfo = socket.getaddrinfo
+
+
+def _ipv4_first(*args, **kwargs):
+    results = _system_getaddrinfo(*args, **kwargs)
+    return sorted(results, key=lambda entry: entry[0] != socket.AF_INET)
+
+
+def _prefer_ipv4():
+    """Try IPv4 addresses first for every connection of this process.
+
+    Many mobile networks hand out an IPv6 address that cannot reach YouTube. The
+    connection then waits for a timeout before falling back to IPv4, which makes
+    yt-dlp and the public frontends look frozen.
+    """
+    socket.getaddrinfo = _ipv4_first
+
+
 class _Logger:
     def debug(self, message):
         pass
 
     def info(self, message):
-        pass
+        _log("yt-dlp: %s" % message)
 
     def warning(self, message):
         _log("yt-dlp warning: %s" % message)
@@ -270,6 +290,7 @@ def init():
     base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
     _engine_dir = os.path.join(base, APP_ID, "engine")
     os.makedirs(_engine_dir, exist_ok=True)
+    _prefer_ipv4()
     userdata.init(os.path.join(base, APP_ID))
     appsettings.init(os.path.join(base, APP_ID))
     source.init(_innerpy_current())
@@ -359,14 +380,18 @@ def _resolve_ytdlp(video_id):
     started = time.time()
     if not _ensure_loaded():
         return {"error": "The yt-dlp engine could not load: %s" % _load_error}
+    if not _resolver_lock.acquire(timeout=RESOLVER_WAIT_SECONDS):
+        _log("yt-dlp is still busy after %ds, giving up on %s" % (RESOLVER_WAIT_SECONDS, video_id))
+        return {"error": "yt-dlp is still busy with another video"}
     try:
-        with _resolver_lock:
-            info = _get_resolver().extract_info(
-                "https://www.youtube.com/watch?v=" + video_id, download=False
-            )
+        info = _get_resolver().extract_info(
+            "https://www.youtube.com/watch?v=" + video_id, download=False
+        )
     except Exception as exc:
         _log("resolve failed after %.1fs: %s" % (time.time() - started, exc))
         return {"error": "Could not load video: %s" % exc}
+    finally:
+        _resolver_lock.release()
     url = info.get("url") or (info.get("requested_formats") or [{}])[0].get("url")
     if not url:
         return {"error": "No playable stream found"}
