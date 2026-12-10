@@ -72,6 +72,25 @@ Item {
 
                 ListItem {
                     height: units.gu(7)
+                    onClicked: tab.app.openDownloads()
+
+                    ListItemLayout {
+                        title.text: "Downloads"
+
+                        Icon {
+                            SlotsLayout.position: SlotsLayout.Leading
+                            width: units.gu(3)
+                            height: width
+                            name: "document-save"
+                            color: theme.palette.normal.baseText
+                        }
+
+                        ProgressionSlot {}
+                    }
+                }
+
+                ListItem {
+                    height: units.gu(7)
                     onClicked: tab.app.openHistory()
 
                     ListItemLayout {

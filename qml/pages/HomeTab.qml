@@ -5,6 +5,10 @@ import "../components"
 Item {
     id: tab
     property var app
+    property bool active: false
+    property bool interrupted: false
+    property int feedJob: 0
+    property int moreJob: 0
     property bool busy: false
     property bool refreshing: false
     property bool loadingMore: false
@@ -68,7 +72,23 @@ Item {
         tab.loadChip(tab.selected, true);
     }
 
+    function cancelLoading() {
+        tab.app.cancelRequest(tab.feedJob);
+        tab.app.cancelRequest(tab.moreJob);
+        tab.feedJob = 0;
+        tab.moreJob = 0;
+        tab.requestCounter = tab.requestCounter + 1;
+        tab.busy = false;
+        tab.refreshing = false;
+        tab.loadingMore = false;
+    }
+
     function loadChip(index, soft) {
+        tab.app.cancelRequest(tab.feedJob);
+        tab.app.cancelRequest(tab.moreJob);
+        tab.moreJob = 0;
+        tab.loadingMore = false;
+        tab.interrupted = false;
         tab.selected = index;
         tab.busy = true;
         tab.errorText = "";
@@ -79,10 +99,11 @@ Item {
             tab.seen = ({});
             results.clear();
         }
-        tab.app.py.call("backend.feed", [tab.chips[index].query], function(reply) {
+        tab.feedJob = tab.app.request("feed", [tab.chips[index].query], function(reply) {
             if (current !== tab.requestCounter) {
                 return;
             }
+            tab.feedJob = 0;
             tab.busy = false;
             tab.refreshing = false;
             if (reply.error) {
@@ -107,10 +128,11 @@ Item {
         tab.loadingMore = true;
         var current = tab.requestCounter;
         var scoped = tab.selected > 0 && tab.chips[tab.selected].query !== "";
-        tab.app.py.call("backend.feed_more", [tab.nextToken, scoped], function(reply) {
+        tab.moreJob = tab.app.request("feed_more", [tab.nextToken, scoped], function(reply) {
             if (current !== tab.requestCounter) {
                 return;
             }
+            tab.moreJob = 0;
             tab.loadingMore = false;
             if (reply.error) {
                 tab.nextToken = "";
@@ -124,15 +146,26 @@ Item {
         });
     }
 
+    onActiveChanged: {
+        if (!tab.feedOn) {
+            return;
+        }
+        if (!tab.active) {
+            tab.interrupted = tab.busy;
+            tab.cancelLoading();
+        } else if (tab.interrupted) {
+            tab.interrupted = false;
+            tab.loadChip(tab.selected, results.count > 0);
+        }
+    }
+
     Connections {
         target: tab.app
         onInterestsChanged: tab.startFeed()
         onDataReplaced: tab.startFeed()
         onFeedDisabledChanged: {
             if (tab.app.feedDisabled) {
-                tab.requestCounter = tab.requestCounter + 1;
-                tab.busy = false;
-                tab.loadingMore = false;
+                tab.cancelLoading();
                 tab.errorText = "";
                 results.clear();
             } else {

@@ -213,6 +213,12 @@ Item {
 
                 MouseArea {
                     anchors.fill: parent
+                    onPressed: {
+                        if (!model.file) {
+                            root.app.prefetch(model.videoId);
+                        }
+                        mouse.accepted = true;
+                    }
                     onClicked: root.openItem({
                         videoId: model.videoId,
                         title: model.title,

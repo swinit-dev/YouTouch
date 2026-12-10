@@ -1,3 +1,30 @@
+0.4.0 (2026-12-10)
+New features
+- InnerPy: YouTube search, channels, Shorts and video lookup now use InnerPy, an independent library that the app downloads and updates (Settings, with Stable, Nightly and Dev branches). It replaces the engine that was built into the app
+- Playback engines: choose the order of yt-dlp, InnerPy and Piped / Invidious in Settings (yt-dlp first by default, since it starts resolving the moment you touch a video). Each one is tried in turn when the one before fails
+- YouTube links from other apps (youtube.com, youtu.be, Shorts and channel links) now open directly in YouTouch
+- Settings: new Components section with InnerPy first, plus an Update all button. Updates are checked before they replace anything, and the previous version is kept if the new one fails to load
+- Miniplayer: leaving the Player keeps the video playing in a small window at the bottom right. Tap it to go back to the Player, or close it
+- Background audio: playback keeps going with the screen off or while you use other apps
+- New Shorts tab (replaces Downloads in the bottom bar), with an endless vertical feed
+- Shorts controls: Like, Dislike and Share on the side, plus the channel with a Subscribe button. Disliking a Short also skips it
+- Shorts "For you": the feed follows your likes and dislikes, like the Home tab, and never shows Shorts you disliked
+- Shorts links (youtube.com/shorts/...) open in the Shorts tab, right at that Short
+- Downloads moved to Me, as its own page
+- Swipe a playlist to the left to rename it, without opening it
+- Opening YouTube links from the search bar is now on by default. The paste button next to the search bar was removed: paste the link into the field and press Enter
+
+Bug fixes
+- Fixed tabs and pages not loading while another one was still loading (for example, Downloads waiting for For you). Loading now runs in the background and stops as soon as you leave the tab or page, and resumes when you come back
+- Continue watching is now reliable on phones: resume retries until the video is really seekable, and progress is also saved when the app goes to the background
+- Fixed the first-run "Missing components!" downloading the ARM64 QuickJS-NG on ARMHF and AMD64 devices. Old wrong architecture and branch settings are cleaned up
+- Much faster video start: streams are now looked up directly when possible, videos start resolving the moment you touch them, and the player falls back to the full resolver if a stream fails
+- yt-dlp and the public frontends try IPv4 first again. Without it, phones on networks with a broken IPv6 route waited for a timeout on every connection, so videos looked like they were loading forever
+- yt-dlp no longer blocks every other video if one lookup gets stuck: the others give up after a minute and move on to the next engine
+- Videos that only offer separate video and audio streams are now handed to the next engine instead of failing
+- Shorts now only use InnerPy and are prefetched two videos ahead. Shorts that cannot be played are skipped instead of making the feed wait
+- InnerPy is no longer disabled for the whole session after a few failures: it is only paused for a minute, and videos it cannot play no longer count as failures
+
 0.3.2 (2026-12-06)
 - Fixed audio downloads saving a broken video file. Audio is now saved as a real audio-only file (M4A)
 - When YouTube offers no audio-only stream, the app downloads a small video and extracts its audio track, without re-encoding and without needing ffmpeg

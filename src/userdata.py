@@ -333,8 +333,8 @@ def history_remove(video_id):
 
 def progress_save(video_id, position, duration, meta):
     position = int(position)
-    duration = int(duration)
-    if position < PROGRESS_MIN_MS or duration <= 0 or position >= duration:
+    duration = max(0, int(duration))
+    if position < PROGRESS_MIN_MS or (duration > 0 and position >= duration):
         return
     with _lock:
         entries = _read("progress.json", {})
@@ -361,7 +361,10 @@ def continue_items():
     ordered = sorted(entries.items(), key=lambda pair: pair[1].get("ts", 0), reverse=True)
     items = []
     for video_id, entry in ordered:
-        meta = "Resume at %s of %s" % (_clock(entry.get("position", 0)), _clock(entry.get("length", 0)))
+        length = entry.get("length", 0)
+        meta = "Resume at %s" % _clock(entry.get("position", 0))
+        if length > 0:
+            meta += " of %s" % _clock(length)
         items.append(_item(video_id, entry, meta))
     return items
 

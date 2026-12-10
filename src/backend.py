@@ -4,6 +4,7 @@ import os
 import platform
 import re
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -19,8 +20,8 @@ from concurrent.futures import ThreadPoolExecutor
 import appsettings
 import audio
 import frontends
-import innertube
 import models
+import source
 import urls
 import userdata
 
@@ -34,6 +35,18 @@ YTDLP_CHANNELS = (
     ("stable", "Stable", "yt-dlp/yt-dlp"),
     ("nightly", "Nightly", "yt-dlp/yt-dlp-nightly-builds"),
     ("master", "Master", "yt-dlp/yt-dlp-master-builds"),
+)
+INNERPY_BRANCHES = (
+    ("stable", "Stable"),
+    ("nightly", "Nightly"),
+    ("dev", "Dev"),
+)
+INNERPY_COMMIT_API = "https://api.github.com/repos/InnerPy/InnerPy/commits/%s"
+INNERPY_ARCHIVE_URL = "https://github.com/InnerPy/InnerPy/archive/%s.zip"
+ENGINE_LABELS = (
+    ("innerpy", "InnerPy"),
+    ("ytdlp", "yt-dlp"),
+    ("frontends", "Piped / Invidious"),
 )
 ARCHITECTURES = (("arm64", "ARM64"), ("amd64", "AMD64"), ("armhf", "ARMHF"))
 URL_CACHE_TTL = 5400
@@ -84,14 +97,43 @@ _load_error = ""
 _load_lock = threading.Lock()
 _resolver_lock = threading.Lock()
 _url_cache = {}
+_inflight = {}
+_inflight_lock = threading.Lock()
+_fast = {"failures": 0, "paused_until": 0.0}
+_short_failed = {}
+FAST_FAILURE_LIMIT = 3
+FAST_PAUSE_SECONDS = 60
+RESOLVER_WAIT_SECONDS = 60
+SHORT_FAILURE_TTL = 600
 _subscriptions = {"pool": [], "seen": set(), "offset": 0, "streams": {}}
 _subscriptions_lock = threading.Lock()
 _active_downloads = set()
 _export_lock = threading.Lock()
+_jobs = {}
+_jobs_lock = threading.Lock()
+_job_context = threading.local()
 
 
 def _log(message):
     print("[youtouch] " + message, file=sys.stderr, flush=True)
+
+
+_system_getaddrinfo = socket.getaddrinfo
+
+
+def _ipv4_first(*args, **kwargs):
+    results = _system_getaddrinfo(*args, **kwargs)
+    return sorted(results, key=lambda entry: entry[0] != socket.AF_INET)
+
+
+def _prefer_ipv4():
+    """Try IPv4 addresses first for every connection of this process.
+
+    Many mobile networks hand out an IPv6 address that cannot reach YouTube. The
+    connection then waits for a timeout before falling back to IPv4, which makes
+    yt-dlp and the public frontends look frozen.
+    """
+    socket.getaddrinfo = _ipv4_first
 
 
 class _Logger:
@@ -99,7 +141,7 @@ class _Logger:
         pass
 
     def info(self, message):
-        pass
+        _log("yt-dlp: %s" % message)
 
     def warning(self, message):
         _log("yt-dlp warning: %s" % message)
@@ -248,8 +290,10 @@ def init():
     base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
     _engine_dir = os.path.join(base, APP_ID, "engine")
     os.makedirs(_engine_dir, exist_ok=True)
+    _prefer_ipv4()
     userdata.init(os.path.join(base, APP_ID))
     appsettings.init(os.path.join(base, APP_ID))
+    source.init(_innerpy_current())
     legacy = os.path.join(_engine_dir, "yt-dlp")
     if os.path.isfile(legacy):
         os.remove(legacy)
@@ -336,14 +380,18 @@ def _resolve_ytdlp(video_id):
     started = time.time()
     if not _ensure_loaded():
         return {"error": "The yt-dlp engine could not load: %s" % _load_error}
+    if not _resolver_lock.acquire(timeout=RESOLVER_WAIT_SECONDS):
+        _log("yt-dlp is still busy after %ds, giving up on %s" % (RESOLVER_WAIT_SECONDS, video_id))
+        return {"error": "yt-dlp is still busy with another video"}
     try:
-        with _resolver_lock:
-            info = _get_resolver().extract_info(
-                "https://www.youtube.com/watch?v=" + video_id, download=False
-            )
+        info = _get_resolver().extract_info(
+            "https://www.youtube.com/watch?v=" + video_id, download=False
+        )
     except Exception as exc:
         _log("resolve failed after %.1fs: %s" % (time.time() - started, exc))
         return {"error": "Could not load video: %s" % exc}
+    finally:
+        _resolver_lock.release()
     url = info.get("url") or (info.get("requested_formats") or [{}])[0].get("url")
     if not url:
         return {"error": "No playable stream found"}
@@ -360,25 +408,170 @@ def _resolve_ytdlp(video_id):
     }
 
 
-def resolve(video_id):
+def _resolve_innerpy(video_id, wide=False):
+    if _fast["paused_until"] > time.time():
+        return {"error": "InnerPy is paused for a moment after repeated failures"}
+    started = time.time()
+    try:
+        reply = source.player_streams(video_id, wide)
+    except source.NotInstalled as exc:
+        return {"error": str(exc)}
+    except source.Unavailable as exc:
+        _log("InnerPy cannot play %s: %s" % (video_id, exc))
+        return {"error": "InnerPy: %s" % exc}
+    except Exception as exc:
+        _fast["failures"] += 1
+        _log("InnerPy resolve failed (%d): %s" % (_fast["failures"], exc))
+        if _fast["failures"] >= FAST_FAILURE_LIMIT:
+            _fast["failures"] = 0
+            _fast["paused_until"] = time.time() + FAST_PAUSE_SECONDS
+        return {"error": "InnerPy: %s" % exc}
+    _fast["failures"] = 0
+    reply["fast"] = True
+    _log("InnerPy resolve ok in %.2fs" % (time.time() - started))
+    return reply
+
+
+def _resolve_frontends(video_id):
+    _log("trying public frontends")
+    reply = frontends.resolve(video_id)
+    if "url" in reply:
+        reply.setdefault("height", 0)
+        reply.setdefault("formats", [])
+    return reply
+
+
+def _resolve_short(video_id, slow):
+    """Shorts only use InnerPy: yt-dlp is too slow for a swipe feed."""
+    if slow:
+        return {"error": "This Short could not be played"}
+    reply = _resolve_innerpy(video_id, wide=True)
+    if "url" not in reply:
+        _short_failed[video_id] = time.time()
+    return reply
+
+
+def _resolve_full(video_id, slow):
+    resolvers = {
+        "innerpy": _resolve_innerpy,
+        "ytdlp": _resolve_ytdlp,
+        "frontends": _resolve_frontends,
+    }
+    errors = []
+    for engine in appsettings.get()["engineOrder"]:
+        if slow and engine == "innerpy":
+            continue
+        reply = resolvers[engine](video_id)
+        if "url" in reply:
+            return reply
+        errors.append(reply.get("error", "unknown error")[:200])
+    return {"error": " | ".join(errors)}
+
+
+def _short_known_bad(video_id):
+    failed_at = _short_failed.get(video_id)
+    if failed_at is None:
+        return False
+    if time.time() - failed_at < SHORT_FAILURE_TTL:
+        return True
+    del _short_failed[video_id]
+    return False
+
+
+def resolve(video_id, slow=False, short=False):
+    if slow:
+        _url_cache.pop(video_id, None)
     cached = _cache_get(video_id)
     if cached:
         _log("resolve served from cache")
         return cached
-    errors = []
-    reply = _resolve_ytdlp(video_id)
-    if "url" in reply:
-        _cache_put(video_id, reply)
+    if short and not slow and _short_known_bad(video_id):
+        return {"error": "This Short could not be played"}
+    with _inflight_lock:
+        event = _inflight.get(video_id)
+        owner = event is None
+        if owner:
+            event = threading.Event()
+            _inflight[video_id] = event
+    if not owner:
+        event.wait(40)
+        cached = _cache_get(video_id)
+        if cached:
+            return cached
+    try:
+        reply = _resolve_short(video_id, bool(slow)) if short else _resolve_full(video_id, bool(slow))
+        if "url" in reply:
+            _cache_put(video_id, reply)
         return reply
-    errors.append(reply["error"][:200])
-    _log("trying public frontends")
-    fallback = frontends.resolve(video_id)
-    if "url" in fallback:
-        fallback.setdefault("height", 0)
-        fallback.setdefault("formats", [])
-        return fallback
-    errors.append(fallback["error"])
-    return {"error": " | ".join(errors)}
+    finally:
+        if owner:
+            with _inflight_lock:
+                _inflight.pop(video_id, None)
+            event.set()
+
+
+def prefetch(video_id, short=False):
+    if _cache_get(video_id) or video_id in _inflight or (short and _short_known_bad(video_id)):
+        return {"started": False}
+    threading.Thread(target=resolve, args=(video_id, False, bool(short)), daemon=True).start()
+    return {"started": True}
+
+
+SHORT_FALLBACK_QUERIES = ("#shorts", "funny #shorts", "satisfying #shorts")
+
+
+def _short_queries():
+    interests = userdata.profile_get()["interests"]
+    base = userdata.for_you_queries(userdata.preferences(), interests)
+    queries = []
+    for text in base:
+        text = text.replace(" videos", "").replace("popular", "").strip()
+        if text:
+            queries.append("%s #shorts" % text)
+    for fallback in SHORT_FALLBACK_QUERIES:
+        if len(queries) >= 3:
+            break
+        if fallback not in queries:
+            queries.append(fallback)
+    return queries[:3]
+
+
+def _rank_shorts(items):
+    disliked = userdata.disliked_ids()
+    kept = [item for item in _unique_videos(items) if item["videoId"] not in disliked]
+    return userdata.rank(kept, userdata.preferences(), False)
+
+
+def shorts_feed():
+    queries = _short_queries()
+    cancel = _current_job()
+
+    def load(text):
+        if cancel.is_set():
+            return None
+        try:
+            return source.shorts_page(text)
+        except Exception as exc:
+            _log("shorts query failed (%s): %s" % (text, exc))
+            return None
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        pages = list(pool.map(load, queries))
+    if cancel.is_set():
+        return {"cancelled": True}
+    groups = [page["items"] for page in pages if page]
+    first = next((page for page in pages if page), None)
+    if first is None:
+        return {"error": "Could not load Shorts. Check your connection and try again."}
+    return {"items": _rank_shorts(_interleave(groups)), "next": first["next"]}
+
+
+def shorts_more(token):
+    try:
+        page = source.shorts_more(token)
+    except Exception as exc:
+        return {"error": "Could not load more Shorts: %s" % exc}
+    return {"items": _rank_shorts(page["items"]), "next": page["next"]}
 
 
 def _channel_repo(channel):
@@ -634,26 +827,161 @@ def upgrade_options():
     }
 
 
+def _innerpy_dir():
+    return os.path.join(_engine_dir, "innerpy")
+
+
+def _innerpy_current():
+    return os.path.join(_innerpy_dir(), "current")
+
+
+def _innerpy_state_path():
+    return os.path.join(_innerpy_dir(), "state.json")
+
+
+def _innerpy_state():
+    try:
+        with open(_innerpy_state_path(), encoding="utf-8") as handle:
+            state = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def _innerpy_dir_version(path):
+    version_file = os.path.join(path, "innerpy", "_version.py")
+    try:
+        with open(version_file, encoding="utf-8") as handle:
+            return _parse_version(handle.read())
+    except (OSError, ValueError):
+        return ""
+
+
+def innerpy_version():
+    return _innerpy_dir_version(_innerpy_current())
+
+
+def _extract_innerpy(archive, destination):
+    """Extract only src/innerpy from a GitHub branch archive."""
+    if os.path.isdir(destination):
+        shutil.rmtree(destination)
+    root = os.path.realpath(destination)
+    with zipfile.ZipFile(archive) as bundle:
+        if bundle.testzip() is not None:
+            raise ValueError("Downloaded InnerPy archive is corrupted")
+        for name in bundle.namelist():
+            parts = name.split("/")
+            if len(parts) < 4 or parts[1:3] != ["src", "innerpy"] or name.endswith("/"):
+                continue
+            relative = parts[2:]
+            if any(part in ("", ".", "..") for part in relative):
+                raise ValueError("Unsafe path in the InnerPy archive: %s" % name)
+            target = os.path.realpath(os.path.join(root, *relative))
+            if not target.startswith(root + os.sep):
+                raise ValueError("Unsafe path in the InnerPy archive: %s" % name)
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with bundle.open(name) as origin, open(target, "wb") as out:
+                shutil.copyfileobj(origin, out)
+    for required in ("__init__.py", "_version.py", "client.py"):
+        if not os.path.isfile(os.path.join(root, "innerpy", required)):
+            raise ValueError("The InnerPy archive is incomplete (missing %s)" % required)
+    return _innerpy_dir_version(root)
+
+
+def update_innerpy(branch=""):
+    branch = branch or appsettings.get()["innerpyBranch"]
+    if branch not in [identifier for identifier, _ in INNERPY_BRANCHES]:
+        return {"status": "error", "message": "Unknown InnerPy branch: %s" % branch}
+    try:
+        latest = _fetch_json(INNERPY_COMMIT_API % urllib.parse.quote(branch))["sha"]
+    except Exception as exc:
+        return {"status": "error", "message": "Could not check for updates: %s" % exc}
+    state = _innerpy_state()
+    installed = innerpy_version()
+    if installed and state.get("branch") == branch and state.get("commit") == latest:
+        return {"status": "up_to_date", "version": installed}
+    root = _innerpy_dir()
+    os.makedirs(root, exist_ok=True)
+    archive = os.path.join(root, "download.tmp")
+    staging = os.path.join(root, "staging")
+    previous = os.path.join(root, "previous")
+    swapped = False
+    try:
+        _download(INNERPY_ARCHIVE_URL % latest, archive)
+        version = _extract_innerpy(archive, staging)
+        source.unload()
+        shutil.rmtree(previous, ignore_errors=True)
+        if os.path.isdir(_innerpy_current()):
+            os.rename(_innerpy_current(), previous)
+        os.rename(staging, _innerpy_current())
+        swapped = True
+        source.check()
+    except Exception as exc:
+        if swapped:
+            shutil.rmtree(_innerpy_current(), ignore_errors=True)
+            if os.path.isdir(previous):
+                os.rename(previous, _innerpy_current())
+        elif not os.path.isdir(_innerpy_current()) and os.path.isdir(previous):
+            os.rename(previous, _innerpy_current())
+        shutil.rmtree(staging, ignore_errors=True)
+        source.unload()
+        _log("InnerPy update failed: %s" % exc)
+        return {"status": "error", "message": "Update failed: %s" % exc}
+    finally:
+        if os.path.exists(archive):
+            os.remove(archive)
+    shutil.rmtree(previous, ignore_errors=True)
+    with open(_innerpy_state_path(), "w", encoding="utf-8") as handle:
+        json.dump({"branch": branch, "commit": latest}, handle)
+    _url_cache.clear()
+    _fast["failures"] = 0
+    _fast["paused_until"] = 0.0
+    _short_failed.clear()
+    _log("InnerPy installed: %s (%s, %s)" % (version, branch, latest[:7]))
+    return {"status": "updated", "version": version}
+
+
+def remove_innerpy():
+    source.unload()
+    shutil.rmtree(_innerpy_dir(), ignore_errors=True)
+    _url_cache.clear()
+    return {"ok": True}
+
+
 def components_info():
+    innerpy = innerpy_version()
     ytdlp = engine_version()
     quickjs = _quickjs_version() if _quickjs_ready() else ""
     missing = []
+    if not innerpy:
+        missing.append("InnerPy")
     if not ytdlp:
         missing.append("yt-dlp")
     if not quickjs:
         missing.append("QuickJS-NG")
-    return {"ytdlp": ytdlp, "quickjs": quickjs, "missing": missing, "error": _load_error}
+    return {
+        "innerpy": innerpy,
+        "innerpyBranch": _innerpy_state().get("branch", ""),
+        "ytdlp": ytdlp,
+        "quickjs": quickjs,
+        "missing": missing,
+        "error": _load_error,
+    }
 
 
 def install_missing():
     missing = components_info()["missing"]
     problems = []
+    if "InnerPy" in missing:
+        reply = update_innerpy()
+        if reply["status"] == "error":
+            problems.append("InnerPy: %s" % reply["message"])
     if "yt-dlp" in missing:
         reply = update_engine()
         if reply["status"] == "error":
             problems.append("yt-dlp: %s" % reply["message"])
     if "QuickJS-NG" in missing:
-        reply = update_quickjs()
+        reply = update_quickjs(device_arch())
         if reply["status"] == "error":
             problems.append("QuickJS-NG: %s" % reply["message"])
     return {"ok": not problems, "message": " | ".join(problems)}
@@ -662,7 +990,7 @@ def install_missing():
 def search(query, kind="video"):
     started = time.time()
     try:
-        result = innertube.search_page(query, kind)
+        result = source.search_page(query, kind)
     except Exception as exc:
         _log("search failed after %.1fs: %s" % (time.time() - started, exc))
         return {"error": "Search failed: %s" % exc}
@@ -672,7 +1000,7 @@ def search(query, kind="video"):
 
 def search_more(token, kind="video"):
     try:
-        return innertube.search_more(token, kind)
+        return source.search_more(token, kind)
     except Exception as exc:
         return {"error": "Could not load more results: %s" % exc}
 
@@ -713,15 +1041,21 @@ def feed(query):
             userdata.preferences(), userdata.profile_get()["interests"]
         )
 
+    cancel = _current_job()
+
     def load(text):
+        if cancel.is_set():
+            return None
         try:
-            return innertube.search_page(text)
+            return source.search_page(text)
         except Exception as exc:
             _log("feed query failed (%s): %s" % (text, exc))
             return None
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         pages = list(pool.map(load, queries))
+    if cancel.is_set():
+        return {"cancelled": True}
     first = next((page for page in pages if page), None)
     if first is None:
         return {"error": "Could not load videos. Check your connection and try again."}
@@ -734,7 +1068,7 @@ def feed(query):
 
 def feed_more(token, scoped=False):
     try:
-        page = innertube.search_more(token)
+        page = source.search_more(token)
     except Exception as exc:
         return {"error": "Could not load more videos: %s" % exc}
     return {"items": _personalize(page["items"], bool(scoped)), "next": page["next"]}
@@ -800,7 +1134,7 @@ def _channel_uploads(channel_id, offset, info):
 
 def channel(channel_id):
     try:
-        result = innertube.channel(channel_id)
+        result = source.channel(channel_id)
     except Exception as exc:
         return {"error": "Could not load the channel: %s" % exc}
     if not result["next"]:
@@ -813,7 +1147,7 @@ def channel_more(channel_id, token, name, avatar):
     try:
         if token.startswith("ytdlp:"):
             return _channel_uploads(channel_id, int(token[6:]), info)
-        return innertube.channel_more(channel_id, token, info)
+        return source.channel_more(channel_id, token, info)
     except Exception as exc:
         return {"error": "Could not load more videos: %s" % exc}
 
@@ -841,9 +1175,13 @@ def subscriptions_feed():
     if not channels:
         return {"items": [], "channels": [], "more": False}
 
+    cancel = _current_job()
+
     def load(entry):
+        if cancel.is_set():
+            return []
         try:
-            return innertube.rss_videos(entry["channelId"], entry)
+            return source.rss_videos(entry["channelId"], entry)
         except Exception as exc:
             _log("feed for %s failed: %s" % (entry["channelId"], exc))
             return []
@@ -853,6 +1191,8 @@ def subscriptions_feed():
     items = [item for group in groups for item in group]
     items.sort(key=lambda item: item["published"], reverse=True)
     with _subscriptions_lock:
+        if cancel.is_set():
+            return {"cancelled": True}
         for item in items:
             if item["videoId"] not in _subscriptions["seen"]:
                 _subscriptions["seen"].add(item["videoId"])
@@ -868,9 +1208,9 @@ def _deep_page(channel_id, stream):
     info = stream["info"]
     try:
         if not stream["started"]:
-            result = innertube.channel(channel_id)
+            result = source.channel(channel_id)
         elif stream["token"]:
-            result = innertube.channel_more(channel_id, stream["token"], info)
+            result = source.channel_more(channel_id, stream["token"], info)
         else:
             return None
     except Exception as exc:
@@ -885,10 +1225,15 @@ def subscriptions_more():
     if not has_pending:
         with _subscriptions_lock:
             active = [(key, stream) for key, stream in _subscriptions["streams"].items() if not stream["done"]]
+        cancel = _current_job()
         with ThreadPoolExecutor(max_workers=6) as pool:
-            results = list(pool.map(lambda pair: _deep_page(pair[0], pair[1]), active))
+            results = list(pool.map(
+                lambda pair: None if cancel.is_set() else _deep_page(pair[0], pair[1]), active
+            ))
         groups = []
         with _subscriptions_lock:
+            if cancel.is_set():
+                return {"cancelled": True}
             for (key, stream), result in zip(active, results):
                 if result is None:
                     stream["done"] = True
@@ -902,6 +1247,8 @@ def subscriptions_more():
                     _subscriptions["seen"].add(item["videoId"])
                 groups.append(fresh)
             _subscriptions["pool"].extend(_interleave(groups))
+    if _current_job().is_set():
+        return {"cancelled": True}
     return {"items": _subscription_page(), "more": not _subscriptions_exhausted()}
 
 
@@ -913,6 +1260,45 @@ def library_state(video_id, channel_id):
         "downloaded": bool(path),
         "position": userdata.progress_position(video_id) if video_id else 0,
     }
+
+
+def _current_job():
+    return getattr(_job_context, "event", None) or threading.Event()
+
+
+def _run_job(job_id, handler, args, event):
+    _job_context.event = event
+    try:
+        reply = handler(*args)
+    except Exception as exc:
+        _log("job %s failed: %s" % (job_id, exc))
+        reply = {"error": str(exc)}
+    finally:
+        with _jobs_lock:
+            _jobs.pop(job_id, None)
+    if not event.is_set() and pyotherside is not None:
+        pyotherside.send("job", job_id, reply)
+
+
+def start_job(job_id, method, args=None):
+    handler = _ASYNC_METHODS.get(method)
+    if handler is None:
+        return {"started": False}
+    event = threading.Event()
+    with _jobs_lock:
+        _jobs[job_id] = event
+    threading.Thread(
+        target=_run_job, args=(job_id, handler, list(args or []), event), daemon=True
+    ).start()
+    return {"started": True}
+
+
+def cancel_job(job_id):
+    with _jobs_lock:
+        event = _jobs.get(job_id)
+    if event is not None:
+        event.set()
+    return {"cancelled": event is not None}
 
 
 def settings_get():
@@ -932,11 +1318,11 @@ def open_url(text):
     if not parsed:
         return {"type": "none"}
     if parsed["type"] == "video":
-        return {"type": "video", "videoId": parsed["id"]}
+        return {"type": "video", "videoId": parsed["id"], "short": bool(parsed.get("short"))}
     if parsed["type"] == "channel":
         return {"type": "channel", "channel": {"channelId": parsed["id"], "name": "", "avatar": ""}}
     try:
-        channel_id = innertube.resolve_channel(parsed["url"])
+        channel_id = source.resolve_channel(parsed["url"])
     except Exception as exc:
         return {"error": "Could not open the channel: %s" % exc}
     return {"type": "channel", "channel": {"channelId": channel_id, "name": "", "avatar": ""}}
@@ -944,7 +1330,7 @@ def open_url(text):
 
 def video_info(video_id):
     try:
-        return {"video": innertube.video_details(video_id)}
+        return {"video": source.video_details(video_id)}
     except Exception as exc:
         return {"error": str(exc)}
 
@@ -1208,3 +1594,20 @@ def import_data(url):
 
 def reset_data():
     return userdata.reset()
+
+
+_ASYNC_METHODS = {
+    "search": search,
+    "search_more": search_more,
+    "feed": feed,
+    "feed_more": feed_more,
+    "channel": channel,
+    "channel_more": channel_more,
+    "subscriptions_feed": subscriptions_feed,
+    "subscriptions_more": subscriptions_more,
+    "shorts_feed": shorts_feed,
+    "shorts_more": shorts_more,
+    "video_info": video_info,
+    "open_url": open_url,
+    "resolve": resolve,
+}

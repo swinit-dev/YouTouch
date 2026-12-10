@@ -4,6 +4,7 @@ QtObject {
     id: app
     property var py
     property var stack
+    property var playback
     property string version: ""
     property string description: "The native YouTube app for Ubuntu Touch"
     property bool wide: false
@@ -14,11 +15,15 @@ QtObject {
     property string avatar: ""
     property var interests: []
     property var downloadStates: ({})
+    property var jobs: ({})
+    property int lastJob: 0
     property int defaultQuality: 0
-    property bool searchUrls: false
+    property bool searchUrls: true
     property bool feedDisabled: false
     property bool autoRepeat: false
     property string ytdlpChannel: "stable"
+    property string innerpyBranch: "stable"
+    property var engineOrder: ["ytdlp", "innerpy", "frontends"]
     property string quickjsArch: ""
     property string deviceArch: ""
     readonly property string effectiveArch: app.quickjsArch !== "" ? app.quickjsArch : app.deviceArch
@@ -38,6 +43,7 @@ QtObject {
 
     signal downloadChanged(string videoId)
     signal libraryChanged()
+    signal shortRequested(string videoId)
     signal dataReplaced()
     signal exportFinished(bool ok, string value)
 
@@ -54,9 +60,36 @@ QtObject {
         app.feedDisabled = settings.feedDisabled;
         app.autoRepeat = settings.autoRepeat;
         app.ytdlpChannel = settings.ytdlpChannel;
+        app.innerpyBranch = settings.innerpyBranch;
+        app.engineOrder = settings.engineOrder;
         app.quickjsArch = settings.quickjsArch;
         app.deviceArch = settings.deviceArch;
         app.quickjsRelease = settings.quickjsRelease;
+    }
+
+    function request(method, args, callback) {
+        app.lastJob = app.lastJob + 1;
+        var id = app.lastJob;
+        app.jobs[id] = callback;
+        app.py.call("backend.start_job", [id, method, args], function(reply) {});
+        return id;
+    }
+
+    function cancelRequest(id) {
+        if (!id || !app.jobs[id]) {
+            return;
+        }
+        delete app.jobs[id];
+        app.py.call("backend.cancel_job", [id], function(reply) {});
+    }
+
+    function jobFinished(id, reply) {
+        var callback = app.jobs[id];
+        if (!callback) {
+            return;
+        }
+        delete app.jobs[id];
+        callback(reply);
     }
 
     function setSetting(key, value) {
@@ -79,7 +112,14 @@ QtObject {
     }
 
     function openVideo(video) {
-        app.stack.push(Qt.resolvedUrl("../pages/PlayerPage.qml"), {app: app, video: video});
+        app.playback.open(video, false);
+        app.stack.push(Qt.resolvedUrl("../pages/PlayerPage.qml"), {app: app});
+    }
+
+    function prefetch(videoId, isShort) {
+        if (videoId) {
+            app.py.call("backend.prefetch", [videoId, !!isShort], function(reply) {});
+        }
     }
 
     function openVideoById(videoId) {
@@ -98,9 +138,18 @@ QtObject {
         app.stack.push(Qt.resolvedUrl("../pages/ChannelPage.qml"), {app: app, channel: channel});
     }
 
+    function openShort(videoId) {
+        while (app.stack.depth > 1) {
+            app.stack.pop();
+        }
+        app.shortRequested(videoId);
+    }
+
     function openLink(text) {
-        app.py.call("backend.open_url", [text], function(reply) {
-            if (reply.type === "video") {
+        app.request("open_url", [text], function(reply) {
+            if (reply.type === "video" && reply.short) {
+                app.openShort(reply.videoId);
+            } else if (reply.type === "video") {
                 app.openVideoById(reply.videoId);
             } else if (reply.type === "channel") {
                 app.openChannel(reply.channel);
@@ -138,6 +187,10 @@ QtObject {
 
     function openInfo() {
         app.stack.push(Qt.resolvedUrl("../pages/InfoPage.qml"), {app: app});
+    }
+
+    function openDownloads() {
+        app.stack.push(Qt.resolvedUrl("../pages/DownloadsPage.qml"), {app: app});
     }
 
     function openLiked() {

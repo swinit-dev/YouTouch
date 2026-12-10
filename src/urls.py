@@ -20,9 +20,9 @@ def _host_matches(host, domain):
     return host == domain or host.endswith("." + domain)
 
 
-def _video(video_id):
+def _video(video_id, short=False):
     if VIDEO_ID.match(video_id or ""):
-        return {"type": "video", "id": video_id}
+        return {"type": "video", "id": video_id, "short": short}
     return None
 
 
@@ -47,7 +47,7 @@ def _from_url(raw):
     if first == "watch":
         return _video((query.get("v") or [""])[0])
     if first in VIDEO_PREFIXES and len(segments) > 1:
-        return _video(segments[1])
+        return _video(segments[1], short=first == "shorts")
     if first == "channel" and len(segments) > 1:
         return {"type": "channel", "id": segments[1]} if CHANNEL_ID.match(segments[1]) else None
     if first.startswith("@") and len(first) > 1:

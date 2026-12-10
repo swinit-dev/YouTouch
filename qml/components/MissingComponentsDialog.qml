@@ -13,9 +13,13 @@ Dialog {
     text: "For this app to work, you need " + dialog.names() + "."
 
     function names() {
-        return dialog.missing.map(function(name) {
+        var quoted = dialog.missing.map(function(name) {
             return "'" + name + "'";
-        }).join(" and ");
+        });
+        if (quoted.length < 2) {
+            return quoted.join("");
+        }
+        return quoted.slice(0, -1).join(", ") + " and " + quoted[quoted.length - 1];
     }
 
     function download() {

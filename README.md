@@ -19,7 +19,7 @@
 ---
 
 - App ID: `yt.swinit-dev`
-- Version: `0.3.2`
+- Version: `0.4.0`
 - Framework: `ubuntu-touch-24.04-1.x`
 
 ## Features
@@ -35,23 +35,30 @@
 - Resume every video where you stopped, plus a Continue watching list
 - Watch history, removable with a swipe
 - Local playlists, kept on your device
-- Offline downloads as video or audio (M4A, extracted without re-encoding), listed in the Downloads tab and played as Local media
+- Offline downloads as video or audio (M4A, extracted without re-encoding), listed in Me > Downloads and played as Local media
+- Miniplayer: leave the Player and the video keeps playing in a small window at the bottom right
+- Background audio: playback continues with the screen off or the app in the background (depends on the system media service)
+- Shorts tab with an endless vertical feed, personalized by your likes and dislikes, with Like, Dislike, Share and Subscribe controls
 - Local account: username, picture and interests, stored only on your device
 - Export, import and reset of your local data from Settings
 - Desktop friendly: wide layouts, keyboard shortcuts and responsive resizing
 - No Google account and no API key required
-- Updatable engine: upgrade or remove yt-dlp (Stable, Nightly or Master) and QuickJS-NG (any architecture and release) from the Settings page, without waiting for an app update
+- Updatable components: update or remove InnerPy (Stable, Nightly or Dev), yt-dlp (Stable, Nightly or Master) and QuickJS-NG (any architecture and release) from the Settings page, or update all of them at once, without waiting for an app update
+- Choose the order of the playback engines (yt-dlp, InnerPy, Piped / Invidious) in Settings
+- Opens YouTube links from other apps (video, channel and youtu.be links; Shorts open in the Shorts tab) directly in YouTouch
 
 ## How it works
 
-- Search and category listings use YouTube's public web endpoints, so they do not need yt-dlp.
-- Playback links are resolved by [yt-dlp](https://github.com/yt-dlp/yt-dlp), which uses [QuickJS-NG](https://github.com/quickjs-ng/quickjs) as its JavaScript runtime.
+- Search, channels, Shorts and category listings use [InnerPy](https://github.com/InnerPy/InnerPy), an independent library for YouTube's InnerTube API that the app downloads and updates.
+- Playback links are resolved by the engines you order in Settings. The default order is [yt-dlp](https://github.com/yt-dlp/yt-dlp) (which uses [QuickJS-NG](https://github.com/quickjs-ng/quickjs) as its JavaScript runtime, and starts resolving the moment you touch a video), then InnerPy, then public Piped and Invidious instances. When an engine fails, the next one is tried. Putting InnerPy first starts videos faster when it works, but a failure adds its waiting time before the next engine starts.
+- InnerPy cannot decipher signatures, so videos that only offer separate video and audio streams, or ciphered ones, are resolved by the next engine.
+- Shorts only use InnerPy, because yt-dlp is too slow for a swipe feed. Shorts that InnerPy cannot play are skipped automatically.
 - Video is played with the system media player (media-hub).
 - The QML interface talks to the Python backend through PyOtherSide.
 
 ### First launch
 
-yt-dlp and QuickJS-NG are not part of the app. When one of them is missing, a "Missing components!" dialog offers to download only what is missing. If you choose "Not now", the dialog appears again the next time the app starts.
+InnerPy, yt-dlp and QuickJS-NG are not part of the app. When any of them is missing, a "Missing components!" dialog offers to download only what is missing. If you choose "Not now", the dialog appears again the next time the app starts.
 
 Both components can be upgraded at any time from Settings.
 
@@ -73,6 +80,7 @@ Both components can be upgraded at any time from Settings.
 
 | What | Location |
 | --- | --- |
+| InnerPy | `~/.local/share/yt.swinit-dev/engine/innerpy/current/` |
 | yt-dlp | `~/.local/share/yt.swinit-dev/engine/current/` |
 | QuickJS-NG | `~/.local/share/yt.swinit-dev/engine/quickjs/` |
 | Profile, likes, dislikes, subscriptions, history, playlists, watch progress | `~/.local/share/yt.swinit-dev/user/` |
@@ -87,12 +95,13 @@ Deleting `~/.local/share/yt.swinit-dev/engine` resets the app to its first-launc
 YouTouch has no YouTube accounts, no analytics and no telemetry. The local account, likes, dislikes, subscriptions and downloads never leave your device and are not sent to YouTube. It talks to these hosts:
 
 - `youtube.com`, `googlevideo.com` and `i.ytimg.com` for search, streams and thumbnails
-- `api.github.com` and `github.com` to download and upgrade yt-dlp and QuickJS-NG
-- Public Piped and Invidious instances, only as a last-resort fallback when yt-dlp cannot resolve a video
+- `api.github.com` and `github.com` to download and update InnerPy, yt-dlp and QuickJS-NG
+- Public Piped and Invidious instances, only as a fallback when the engines before them in your order cannot resolve a video
 
 ## Known limitations
 
-- YouTube changes its protections often. If a video stops playing, upgrade yt-dlp and QuickJS-NG from Settings first.
+- YouTube changes its protections often. If a video stops playing, use Update all in Settings first.
+- Some Shorts cannot be played and are skipped, because only InnerPy resolves them.
 - Some videos may fail to resolve (restricted, region-locked, or affected by YouTube changes).
 - Background audio is not implemented yet.
 - ARMHF builds are provided without testing on a physical device.
@@ -150,7 +159,7 @@ The app can optionally embed a copy of yt-dlp by placing the official `yt-dlp` z
     ├── audio.py
     ├── backend.py
     ├── frontends.py
-    ├── innertube.py
+    ├── source.py
     ├── models.py
     ├── urls.py
     ├── userdata.py
@@ -163,6 +172,7 @@ YouTouch is an independent project and is not affiliated with, endorsed by or sp
 
 ## Credits
 
+- [InnerPy](https://github.com/InnerPy/InnerPy)
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp)
 - [QuickJS-NG](https://github.com/quickjs-ng/quickjs)
 - [PyOtherSide](https://github.com/thp/pyotherside)

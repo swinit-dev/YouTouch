@@ -7,7 +7,7 @@ import "components"
 
 MainView {
     id: root
-    readonly property string appVersion: "0.3.2"
+    readonly property string appVersion: "0.4.0"
     readonly property string appDescription: "The native YouTube app for Ubuntu Touch"
     applicationName: "yt.swinit-dev"
     automaticOrientation: true
@@ -21,6 +21,13 @@ MainView {
         version: root.appVersion
         description: root.appDescription
         wide: root.width >= units.gu(90)
+        playback: playback
+    }
+
+    PlaybackController {
+        id: playback
+        app: app
+        py: backend
     }
 
     Shortcut {
@@ -35,6 +42,47 @@ MainView {
     Shortcut {
         sequence: "Ctrl+,"
         onActivated: app.openSettings()
+    }
+
+    property string lastLink: ""
+    property double lastLinkTime: 0
+
+    function linkFrom(text) {
+        return /^https?:\/\//i.test(String(text)) ? String(text) : "";
+    }
+
+    function deliverLink(link) {
+        var now = Date.now();
+        if (link === root.lastLink && now - root.lastLinkTime < 3000) {
+            return;
+        }
+        root.lastLink = link;
+        root.lastLinkTime = now;
+        app.receiveLink(link);
+    }
+
+    Connections {
+        target: UriHandler
+        onOpened: {
+            for (var i = 0; i < uris.length; i++) {
+                var link = root.linkFrom(uris[i]);
+                if (link !== "") {
+                    root.deliverLink(link);
+                    return;
+                }
+            }
+        }
+    }
+
+    Component.onCompleted: {
+        var launchArgs = Qt.application.arguments;
+        for (var i = launchArgs.length - 1; i >= 0; i--) {
+            var link = root.linkFrom(launchArgs[i]);
+            if (link !== "") {
+                root.deliverLink(link);
+                break;
+            }
+        }
     }
 
     Connections {
@@ -63,6 +111,9 @@ MainView {
         Component.onCompleted: {
             setHandler("download", function(videoId, state, percent, message) {
                 app.setDownloadState(videoId, state, percent, message);
+            });
+            setHandler("job", function(jobId, reply) {
+                app.jobFinished(jobId, reply);
             });
             setHandler("export", function(ok, value) {
                 app.exportFinished(ok, value);
@@ -101,5 +152,16 @@ MainView {
 
     PageStack {
         id: pageStack
+    }
+
+    MiniPlayer {
+        app: app
+        playback: playback
+        anchors {
+            right: parent.right
+            rightMargin: units.gu(1)
+            bottom: parent.bottom
+            bottomMargin: pageStack.currentPage && pageStack.currentPage.objectName === "mainShell" ? units.gu(8) : units.gu(1)
+        }
     }
 }

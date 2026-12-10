@@ -5,9 +5,10 @@ import "../components"
 
 Page {
     id: shell
+    objectName: "mainShell"
     property var app
     property int current: 0
-    property var titles: ["YouTouch", "Subscriptions", "Downloads", "Me"]
+    property var titles: ["YouTouch", "Subscriptions", "Shorts", "Me"]
 
     header: PageHeader {
         id: header
@@ -58,6 +59,14 @@ Page {
         onActivated: shell.current = 3
     }
 
+    Connections {
+        target: shell.app
+        onShortRequested: {
+            shortsTab.startWith(videoId);
+            shell.current = 2;
+        }
+    }
+
     StackLayout {
         anchors {
             top: header.bottom
@@ -70,16 +79,18 @@ Page {
         HomeTab {
             id: homeTab
             app: shell.app
+            active: shell.current === 0 && shell.active
         }
 
         SubscriptionsTab {
             app: shell.app
-            active: shell.current === 1
+            active: shell.current === 1 && shell.active
         }
 
-        DownloadsTab {
+        ShortsTab {
+            id: shortsTab
             app: shell.app
-            active: shell.current === 2
+            active: shell.current === 2 && shell.active
         }
 
         MeTab {
@@ -131,8 +142,8 @@ Page {
             TabButton {
                 width: parent.width / 4
                 height: parent.height
-                label: "Downloads"
-                iconName: "document-save"
+                label: "Shorts"
+                iconName: "livetv"
                 active: shell.current === 2
                 onClicked: shell.current = 2
             }

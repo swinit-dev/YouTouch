@@ -6,12 +6,16 @@ Page {
     id: page
     property var app
     property var py
+    property string innerpyVersion: ""
     property string ytdlpVersion: ""
     property string quickjsVersion: ""
     property string engineError: ""
+    property string innerpyStatus: ""
+    property string allStatus: ""
     property string ytdlpStatus: ""
     property string quickjsStatus: ""
     property string dataStatus: ""
+    property bool innerpyWorking: false
     property bool ytdlpWorking: false
     property bool quickjsWorking: false
     property bool dataBusy: false
@@ -21,6 +25,17 @@ Page {
         {id: "amd64", label: "AMD64"},
         {id: "armhf", label: "ARMHF"}
     ]
+    readonly property bool busy: page.innerpyWorking || page.ytdlpWorking || page.quickjsWorking
+    readonly property var innerpyBranches: [
+        {id: "stable", label: "Stable"},
+        {id: "nightly", label: "Nightly"},
+        {id: "dev", label: "Dev"}
+    ]
+    readonly property var engineLabels: ({
+        innerpy: "InnerPy",
+        ytdlp: "yt-dlp",
+        frontends: "Piped / Invidious"
+    })
     readonly property var ytdlpChannels: [
         {id: "stable", label: "Stable"},
         {id: "nightly", label: "Nightly"},
@@ -64,6 +79,7 @@ Page {
 
     Component.onCompleted: {
         page.py.call("backend.components_info", [], function(info) {
+            page.innerpyVersion = info.innerpy;
             page.ytdlpVersion = info.ytdlp;
             page.quickjsVersion = info.quickjs;
             page.engineError = info.error;
@@ -97,10 +113,64 @@ Page {
         });
     }
 
+    function engineLabel(id) {
+        return page.engineLabels[id] || id;
+    }
+
+    function moveEngine(index, offset) {
+        var order = page.app.engineOrder.slice();
+        var target = index + offset;
+        if (target < 0 || target >= order.length) {
+            return;
+        }
+        var moved = order[index];
+        order[index] = order[target];
+        order[target] = moved;
+        page.app.setSetting("engineOrder", order);
+    }
+
+    function updateAll() {
+        var steps = [
+            {method: "backend.update_innerpy", args: [page.app.innerpyBranch], working: "innerpyWorking", status: "innerpyStatus", version: "innerpyVersion", name: "InnerPy"},
+            {method: "backend.update_engine", args: [page.app.ytdlpChannel], working: "ytdlpWorking", status: "ytdlpStatus", version: "ytdlpVersion", name: "yt-dlp"},
+            {method: "backend.update_quickjs", args: [page.selectedArch(), page.app.quickjsRelease], working: "quickjsWorking", status: "quickjsStatus", version: "quickjsVersion", name: "QuickJS-NG"}
+        ];
+        var failed = [];
+        page.allStatus = "Updating components...";
+        function next(position) {
+            if (position >= steps.length) {
+                page.allStatus = failed.length === 0 ? "All components are up to date" : "Some components failed: " + failed.join(", ");
+                return;
+            }
+            var step = steps[position];
+            page[step.working] = true;
+            page[step.status] = "Checking for updates...";
+            page.py.call(step.method, step.args, function(reply) {
+                page[step.working] = false;
+                if (reply.status === "updated") {
+                    page[step.version] = reply.version;
+                    page[step.status] = step.name + " updated to " + reply.version;
+                    if (step.name === "yt-dlp") {
+                        page.engineError = "";
+                    }
+                } else if (reply.status === "up_to_date") {
+                    page[step.status] = step.name + " is already up to date";
+                } else {
+                    page[step.status] = reply.message;
+                    failed.push(step.name);
+                }
+                next(position + 1);
+            });
+        }
+        next(0);
+    }
+
     function confirmRemove(method, versionProperty, statusProperty, name) {
         var dialog = PopupUtils.open(Qt.resolvedUrl("../components/ConfirmDialog.qml"), page, {
             title: "Remove " + name + "?",
-            text: name + " will be deleted from this device. Videos will not play until it is installed again.",
+            text: name + " will be deleted from this device. " + (name === "InnerPy"
+                ? "Search, channels and videos will not load until it is installed again."
+                : "Videos may not play until it is installed again."),
             confirmText: "Remove"
         });
         dialog.confirmed.connect(function() {
@@ -220,57 +290,78 @@ Page {
             spacing: units.gu(2)
 
             Label {
-                text: "Playback"
+                text: "Components"
                 textSize: Label.Large
+            }
+
+            Button {
+                width: parent.width
+                text: "Update all"
+                color: theme.palette.normal.positive
+                enabled: !page.busy
+                onClicked: page.updateAll()
+            }
+
+            Label {
+                width: parent.width
+                visible: page.allStatus !== ""
+                text: page.allStatus
+                wrapMode: Text.WordWrap
+            }
+
+            Label {
+                text: "InnerPy"
+                textSize: Label.Large
+            }
+
+            Label {
+                width: parent.width
+                text: page.innerpyVersion !== "" ? "Installed version: " + page.innerpyVersion : "Not installed"
+                wrapMode: Text.WordWrap
             }
 
             OptionSelector {
                 width: parent.width
-                text: "Default video quality"
-                model: page.qualityLabels
-                selectedIndex: Math.max(0, page.qualityHeights.indexOf(page.app.defaultQuality))
+                text: "Branch"
+                model: page.labelsOf(page.innerpyBranches)
+                selectedIndex: page.indexOfId(page.innerpyBranches, page.app.innerpyBranch, 0)
                 onSelectedIndexChanged: {
-                    if (page.qualityHeights[selectedIndex] !== page.app.defaultQuality) {
-                        page.app.setSetting("defaultQuality", page.qualityHeights[selectedIndex]);
+                    if (page.innerpyBranches[selectedIndex].id !== page.app.innerpyBranch) {
+                        page.app.setSetting("innerpyBranch", page.innerpyBranches[selectedIndex].id);
                     }
                 }
+            }
+
+            Row {
+                width: parent.width
+                spacing: units.gu(1)
+
+                Button {
+                    width: (parent.width - parent.spacing) / 2
+                    text: "Update InnerPy"
+                    color: theme.palette.normal.positive
+                    enabled: !page.busy
+                    onClicked: page.upgrade("backend.update_innerpy", [page.app.innerpyBranch], "innerpyWorking", "innerpyStatus", "innerpyVersion", "InnerPy")
+                }
+
+                Button {
+                    width: (parent.width - parent.spacing) / 2
+                    text: "Remove"
+                    color: theme.palette.normal.negative
+                    enabled: !page.busy && page.innerpyVersion !== ""
+                    onClicked: page.confirmRemove("backend.remove_innerpy", "innerpyVersion", "innerpyStatus", "InnerPy")
+                }
+            }
+
+            ActivityIndicator {
+                running: page.innerpyWorking
             }
 
             Label {
-                text: "Home and search"
-                textSize: Label.Large
-            }
-
-            ListItem {
                 width: parent.width
-                height: units.gu(8)
-
-                ListItemLayout {
-                    title.text: "Disable feed"
-                    subtitle.text: "Show only the search bar on the Home tab"
-
-                    Switch {
-                        SlotsLayout.position: SlotsLayout.Trailing
-                        checked: page.app.feedDisabled
-                        onClicked: page.app.setSetting("feedDisabled", checked)
-                    }
-                }
-            }
-
-            ListItem {
-                width: parent.width
-                height: units.gu(8)
-
-                ListItemLayout {
-                    title.text: "Open YouTube links from search"
-                    subtitle.text: "Paste a video or channel link in the search bar"
-
-                    Switch {
-                        SlotsLayout.position: SlotsLayout.Trailing
-                        checked: page.app.searchUrls
-                        onClicked: page.app.setSetting("searchUrls", checked)
-                    }
-                }
+                visible: page.innerpyStatus !== ""
+                text: page.innerpyStatus
+                wrapMode: Text.WordWrap
             }
 
             Label {
@@ -310,9 +401,9 @@ Page {
 
                 Button {
                     width: (parent.width - parent.spacing) / 2
-                    text: "Upgrade yt-dlp"
+                    text: "Update yt-dlp"
                     color: theme.palette.normal.positive
-                    enabled: !page.ytdlpWorking && !page.quickjsWorking
+                    enabled: !page.busy
                     onClicked: page.upgrade("backend.update_engine", [page.app.ytdlpChannel], "ytdlpWorking", "ytdlpStatus", "ytdlpVersion", "yt-dlp")
                 }
 
@@ -320,7 +411,7 @@ Page {
                     width: (parent.width - parent.spacing) / 2
                     text: "Remove"
                     color: theme.palette.normal.negative
-                    enabled: !page.ytdlpWorking && !page.quickjsWorking && page.ytdlpVersion !== ""
+                    enabled: !page.busy && page.ytdlpVersion !== ""
                     onClicked: page.confirmRemove("backend.remove_engine", "ytdlpVersion", "ytdlpStatus", "yt-dlp")
                 }
             }
@@ -381,9 +472,9 @@ Page {
 
                 Button {
                     width: (parent.width - parent.spacing) / 2
-                    text: "Upgrade QuickJS-NG"
+                    text: "Update QuickJS-NG"
                     color: theme.palette.normal.positive
-                    enabled: !page.ytdlpWorking && !page.quickjsWorking
+                    enabled: !page.busy
                     onClicked: page.upgrade("backend.update_quickjs", [page.selectedArch(), page.app.quickjsRelease], "quickjsWorking", "quickjsStatus", "quickjsVersion", "QuickJS-NG")
                 }
 
@@ -391,7 +482,7 @@ Page {
                     width: (parent.width - parent.spacing) / 2
                     text: "Remove"
                     color: theme.palette.normal.negative
-                    enabled: !page.ytdlpWorking && !page.quickjsWorking && page.quickjsVersion !== ""
+                    enabled: !page.busy && page.quickjsVersion !== ""
                     onClicked: page.confirmRemove("backend.remove_quickjs", "quickjsVersion", "quickjsStatus", "QuickJS-NG")
                 }
             }
@@ -405,6 +496,121 @@ Page {
                 visible: page.quickjsStatus !== ""
                 text: page.quickjsStatus
                 wrapMode: Text.WordWrap
+            }
+
+            Label {
+                text: "Playback"
+                textSize: Label.Large
+            }
+
+            OptionSelector {
+                width: parent.width
+                text: "Default video quality"
+                model: page.qualityLabels
+                selectedIndex: Math.max(0, page.qualityHeights.indexOf(page.app.defaultQuality))
+                onSelectedIndexChanged: {
+                    if (page.qualityHeights[selectedIndex] !== page.app.defaultQuality) {
+                        page.app.setSetting("defaultQuality", page.qualityHeights[selectedIndex]);
+                    }
+                }
+            }
+
+            Label {
+                text: "Playback engines"
+                textSize: Label.Large
+            }
+
+            Label {
+                width: parent.width
+                text: "Videos are looked up with the first engine. If it fails, the next one is tried."
+                wrapMode: Text.WordWrap
+                textSize: Label.Small
+                color: theme.palette.normal.backgroundSecondaryText
+            }
+
+            Repeater {
+                model: page.app.engineOrder
+
+                ListItem {
+                    width: column.width
+                    height: units.gu(7)
+
+                    ListItemLayout {
+                        title.text: (index + 1) + ". " + page.engineLabel(modelData)
+
+                        Row {
+                            SlotsLayout.position: SlotsLayout.Trailing
+                            spacing: units.gu(1)
+
+                            AbstractButton {
+                                width: units.gu(5)
+                                height: units.gu(5)
+                                enabled: index > 0
+                                opacity: enabled ? 1 : 0.3
+                                onClicked: page.moveEngine(index, -1)
+
+                                Icon {
+                                    anchors.centerIn: parent
+                                    width: units.gu(2.5)
+                                    height: width
+                                    name: "go-up"
+                                }
+                            }
+
+                            AbstractButton {
+                                width: units.gu(5)
+                                height: units.gu(5)
+                                enabled: index < page.app.engineOrder.length - 1
+                                opacity: enabled ? 1 : 0.3
+                                onClicked: page.moveEngine(index, 1)
+
+                                Icon {
+                                    anchors.centerIn: parent
+                                    width: units.gu(2.5)
+                                    height: width
+                                    name: "go-down"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Label {
+                text: "Home and search"
+                textSize: Label.Large
+            }
+
+            ListItem {
+                width: parent.width
+                height: units.gu(8)
+
+                ListItemLayout {
+                    title.text: "Disable feed"
+                    subtitle.text: "Show only the search bar on the Home tab"
+
+                    Switch {
+                        SlotsLayout.position: SlotsLayout.Trailing
+                        checked: page.app.feedDisabled
+                        onClicked: page.app.setSetting("feedDisabled", checked)
+                    }
+                }
+            }
+
+            ListItem {
+                width: parent.width
+                height: units.gu(8)
+
+                ListItemLayout {
+                    title.text: "Open YouTube links from search"
+                    subtitle.text: "Paste a video or channel link in the search bar to open it"
+
+                    Switch {
+                        SlotsLayout.position: SlotsLayout.Trailing
+                        checked: page.app.searchUrls
+                        onClicked: page.app.setSetting("searchUrls", checked)
+                    }
+                }
             }
 
             Label {

@@ -2,19 +2,21 @@ import QtQuick 2.12
 import Lomiri.Components 1.3
 import "../components"
 
-Item {
+Page {
     id: tab
     property var app
-    property bool active: false
-    property bool dirty: true
     property bool refreshing: false
+
+    header: PageHeader {
+        id: header
+        title: "Downloads"
+    }
 
     ListModel {
         id: downloads
     }
 
     function reload() {
-        tab.dirty = false;
         tab.app.py.call("backend.downloads_list", [], function(reply) {
             tab.refreshing = false;
             downloads.clear();
@@ -31,24 +33,20 @@ Item {
         });
     }
 
-    onActiveChanged: {
-        if (tab.active && tab.dirty) {
-            tab.reload();
-        }
-    }
-
     Connections {
         target: tab.app
-        onLibraryChanged: {
-            tab.dirty = true;
-            if (tab.active) {
-                tab.reload();
-            }
-        }
+        onLibraryChanged: tab.reload()
     }
 
+    Component.onCompleted: tab.reload()
+
     ListView {
-        anchors.fill: parent
+        anchors {
+            top: header.bottom
+            left: parent.left
+            right: parent.right
+            bottom: parent.bottom
+        }
         clip: true
         model: downloads
 
