@@ -22,6 +22,7 @@ DEFAULTS = {
     "defaultQuality": 0,
     "searchUrls": True,
     "feedDisabled": False,
+    "shortsDisabled": False,
     "autoRepeat": False,
     "ytdlpChannel": "stable",
     "quickjsArch": "",

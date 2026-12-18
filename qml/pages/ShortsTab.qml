@@ -20,6 +20,7 @@ Item {
     property var seen: ({})
     property string pendingStart: ""
     property bool pinned: false
+    property var infoCache: ({})
     property int rating: 0
     property bool subscribed: false
     readonly property string currentId: list.currentIndex >= 0 && list.currentIndex < shorts.count ? shorts.get(list.currentIndex).videoId : ""
@@ -127,6 +128,9 @@ Item {
             if (reply.error || !reply.video) {
                 return;
             }
+            var cache = tab.infoCache;
+            cache[videoId] = reply.video;
+            tab.infoCache = cache;
             var index = tab.indexOfVideo(videoId);
             if (index < 0) {
                 return;
@@ -239,6 +243,52 @@ Item {
         if (item && item.channelId !== "") {
             tab.app.openChannel({channelId: item.channelId, name: item.channel, avatar: item.channelAvatar});
         }
+    }
+
+    function showDescription(dialog, info) {
+        try {
+            var parts = [];
+            if (info.viewsText) {
+                parts.push(info.viewsText);
+            }
+            if (info.publishedText) {
+                parts.push(info.publishedText);
+            }
+            dialog.stats = parts.join("  ·  ");
+            dialog.body = (info.description || "").trim() || "This Short has no description.";
+        } catch (error) {
+            console.log("[youtouch] description dialog closed: " + error);
+        }
+    }
+
+    function openDescription() {
+        if (tab.currentId === "") {
+            return;
+        }
+        var videoId = tab.currentId;
+        var dialog = PopupUtils.open(Qt.resolvedUrl("../components/DescriptionDialog.qml"), tab, {
+            heading: shorts.get(list.currentIndex).title,
+            body: "Loading..."
+        });
+        var cached = tab.infoCache[videoId];
+        if (cached && cached.description !== undefined) {
+            tab.showDescription(dialog, cached);
+            return;
+        }
+        tab.app.request("video_info", [videoId], function(reply) {
+            if (reply.error || !reply.video) {
+                try {
+                    dialog.body = "Could not load the description.";
+                } catch (error) {
+                    console.log("[youtouch] description dialog closed: " + error);
+                }
+                return;
+            }
+            var cache = tab.infoCache;
+            cache[videoId] = reply.video;
+            tab.infoCache = cache;
+            tab.showDescription(dialog, reply.video);
+        });
     }
 
     function startWith(videoId) {
@@ -430,6 +480,32 @@ Item {
                 color: "white"
                 opacity: 0.8
                 visible: card.started && !tab.pb.playing
+            }
+
+            Rectangle {
+                visible: card.current
+                anchors {
+                    top: parent.top
+                    right: parent.right
+                    margins: units.gu(1.5)
+                }
+                width: units.gu(5)
+                height: width
+                radius: width / 2
+                color: "#80000000"
+
+                Icon {
+                    anchors.centerIn: parent
+                    width: units.gu(3)
+                    height: width
+                    name: "info"
+                    color: "white"
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: tab.openDescription()
+                }
             }
 
             Column {

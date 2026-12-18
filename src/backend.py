@@ -20,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 import appsettings
 import audio
 import frontends
+import lock
 import models
 import source
 import urls
@@ -293,6 +294,7 @@ def init():
     _prefer_ipv4()
     userdata.init(os.path.join(base, APP_ID))
     appsettings.init(os.path.join(base, APP_ID))
+    lock.init(os.path.join(base, APP_ID))
     source.init(_innerpy_current())
     legacy = os.path.join(_engine_dir, "yt-dlp")
     if os.path.isfile(legacy):
@@ -1301,16 +1303,32 @@ def cancel_job(job_id):
     return {"cancelled": event is not None}
 
 
-def settings_get():
-    settings = appsettings.get()
+def _settings_reply(settings):
     settings["deviceArch"] = device_arch()
+    settings["settingsLocked"] = lock.enabled()
     return settings
+
+
+def settings_get():
+    return _settings_reply(appsettings.get())
 
 
 def settings_set(key, value):
-    settings = appsettings.set_value(key, value)
-    settings["deviceArch"] = device_arch()
-    return settings
+    return _settings_reply(appsettings.set_value(key, value))
+
+
+def lock_verify(password):
+    return {"ok": lock.verify(password)}
+
+
+def lock_set(current, password):
+    error = lock.set_password(current, password)
+    return {"error": error} if error else {"ok": True}
+
+
+def lock_clear(current):
+    error = lock.clear(current)
+    return {"error": error} if error else {"ok": True}
 
 
 def open_url(text):
@@ -1608,6 +1626,9 @@ _ASYNC_METHODS = {
     "shorts_feed": shorts_feed,
     "shorts_more": shorts_more,
     "video_info": video_info,
+    "lock_verify": lock_verify,
+    "lock_set": lock_set,
+    "lock_clear": lock_clear,
     "open_url": open_url,
     "resolve": resolve,
 }

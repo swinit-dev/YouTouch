@@ -9,6 +9,7 @@ Page {
     property var app
     property int current: 0
     property var titles: ["YouTouch", "Subscriptions", "Shorts", "Me"]
+    readonly property int tabCount: shell.app.shortsDisabled ? 3 : 4
 
     header: PageHeader {
         id: header
@@ -49,7 +50,7 @@ Page {
 
     Shortcut {
         sequence: "Ctrl+3"
-        enabled: shell.active
+        enabled: shell.active && !shell.app.shortsDisabled
         onActivated: shell.current = 2
     }
 
@@ -64,6 +65,11 @@ Page {
         onShortRequested: {
             shortsTab.startWith(videoId);
             shell.current = 2;
+        }
+        onShortsDisabledChanged: {
+            if (shell.app.shortsDisabled && shell.current === 2) {
+                shell.current = 0;
+            }
         }
     }
 
@@ -90,7 +96,7 @@ Page {
         ShortsTab {
             id: shortsTab
             app: shell.app
-            active: shell.current === 2 && shell.active
+            active: shell.current === 2 && shell.active && !shell.app.shortsDisabled
         }
 
         MeTab {
@@ -122,7 +128,7 @@ Page {
             anchors.fill: parent
 
             TabButton {
-                width: parent.width / 4
+                width: parent.width / shell.tabCount
                 height: parent.height
                 label: "Home"
                 iconName: "home"
@@ -131,7 +137,7 @@ Page {
             }
 
             TabButton {
-                width: parent.width / 4
+                width: parent.width / shell.tabCount
                 height: parent.height
                 label: "Subscriptions"
                 iconName: "contact-group"
@@ -140,7 +146,8 @@ Page {
             }
 
             TabButton {
-                width: parent.width / 4
+                visible: !shell.app.shortsDisabled
+                width: parent.width / shell.tabCount
                 height: parent.height
                 label: "Shorts"
                 iconName: "livetv"
@@ -149,7 +156,7 @@ Page {
             }
 
             TabButton {
-                width: parent.width / 4
+                width: parent.width / shell.tabCount
                 height: parent.height
                 label: "Me"
                 iconName: "contact"

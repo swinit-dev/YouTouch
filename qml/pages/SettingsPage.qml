@@ -58,6 +58,11 @@ Page {
         ]
     }
 
+    function askPassword(mode) {
+        var dialog = PopupUtils.open(Qt.resolvedUrl("../components/PasswordDialog.qml"), page, {app: page.app, mode: mode});
+        dialog.accepted.connect(page.app.reloadSettings);
+    }
+
     function indexOfId(list, id, fallback) {
         for (var i = 0; i < list.length; i++) {
             if (list[i].id === id) {
@@ -611,6 +616,53 @@ Page {
                         onClicked: page.app.setSetting("searchUrls", checked)
                     }
                 }
+            }
+
+            Label {
+                text: "Shorts"
+                textSize: Label.Large
+            }
+
+            ListItem {
+                width: parent.width
+                height: units.gu(8)
+
+                ListItemLayout {
+                    title.text: "Disable Shorts"
+                    subtitle.text: "Hide the Shorts tab. Shorts links open as normal videos"
+
+                    Switch {
+                        SlotsLayout.position: SlotsLayout.Trailing
+                        checked: page.app.shortsDisabled
+                        onClicked: page.app.setSetting("shortsDisabled", checked)
+                    }
+                }
+            }
+
+            Label {
+                text: "Security"
+                textSize: Label.Large
+            }
+
+            Label {
+                width: parent.width
+                text: page.app.settingsLocked
+                    ? "A password is asked before the settings open."
+                    : "Ask for a password before the settings open, for example to keep Shorts disabled."
+                wrapMode: Text.WordWrap
+                textSize: Label.Small
+                color: theme.palette.normal.backgroundSecondaryText
+            }
+
+            Button {
+                text: page.app.settingsLocked ? "Change password" : "Set password"
+                onClicked: page.askPassword(page.app.settingsLocked ? "change" : "create")
+            }
+
+            Button {
+                visible: page.app.settingsLocked
+                text: "Remove password"
+                onClicked: page.askPassword("remove")
             }
 
             Label {

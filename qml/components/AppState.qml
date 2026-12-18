@@ -1,4 +1,5 @@
 import QtQuick 2.12
+import Lomiri.Components.Popups 1.3
 
 QtObject {
     id: app
@@ -20,6 +21,8 @@ QtObject {
     property int defaultQuality: 0
     property bool searchUrls: true
     property bool feedDisabled: false
+    property bool shortsDisabled: false
+    property bool settingsLocked: false
     property bool autoRepeat: false
     property string ytdlpChannel: "stable"
     property string innerpyBranch: "stable"
@@ -58,6 +61,8 @@ QtObject {
         app.defaultQuality = settings.defaultQuality;
         app.searchUrls = settings.searchUrls;
         app.feedDisabled = settings.feedDisabled;
+        app.shortsDisabled = settings.shortsDisabled;
+        app.settingsLocked = settings.settingsLocked;
         app.autoRepeat = settings.autoRepeat;
         app.ytdlpChannel = settings.ytdlpChannel;
         app.innerpyBranch = settings.innerpyBranch;
@@ -139,6 +144,10 @@ QtObject {
     }
 
     function openShort(videoId) {
+        if (app.shortsDisabled) {
+            app.openVideoById(videoId);
+            return;
+        }
         while (app.stack.depth > 1) {
             app.stack.pop();
         }
@@ -178,7 +187,22 @@ QtObject {
     }
 
     function openSettings() {
+        if (!app.settingsLocked) {
+            app.pushSettings();
+            return;
+        }
+        var dialog = PopupUtils.open(Qt.resolvedUrl("PasswordDialog.qml"), app.stack, {app: app, mode: "verify"});
+        dialog.accepted.connect(app.pushSettings);
+    }
+
+    function pushSettings() {
         app.stack.push(Qt.resolvedUrl("../pages/SettingsPage.qml"), {app: app, py: app.py});
+    }
+
+    function reloadSettings() {
+        app.py.call("backend.settings_get", [], function(settings) {
+            app.applySettings(settings);
+        });
     }
 
     function openProfile(firstRun) {
