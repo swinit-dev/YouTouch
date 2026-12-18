@@ -24,6 +24,10 @@ Page {
     property int rating: 0
     property bool subscribed: false
     property bool downloaded: false
+    property string descriptionFor: ""
+    property string descriptionText: ""
+    property string statsText: ""
+    property bool descriptionExpanded: false
     property string downloadState: ""
     property real downloadPercent: 0
     readonly property bool wideLayout: page.app.wide && !page.fullscreen
@@ -54,7 +58,10 @@ Page {
     Connections {
         target: page.pb
         onToastRequested: toast.show(text)
-        onVideoChanged: page.refreshState()
+        onVideoChanged: {
+            page.refreshState();
+            page.loadDescription();
+        }
     }
 
     Shortcut {
@@ -164,6 +171,32 @@ Page {
 
     function currentHeight() {
         return page.pb.currentHeight();
+    }
+
+    function loadDescription() {
+        var videoId = page.video.videoId;
+        if (!videoId || page.localMedia || page.descriptionFor === videoId) {
+            return;
+        }
+        page.descriptionFor = videoId;
+        page.descriptionText = "";
+        page.statsText = "";
+        page.descriptionExpanded = false;
+        page.app.request("video_info", [videoId], function(reply) {
+            if (reply.error || page.descriptionFor !== videoId) {
+                return;
+            }
+            var info = reply.video;
+            page.descriptionText = (info.description || "").trim();
+            var parts = [];
+            if (info.viewsText) {
+                parts.push(info.viewsText);
+            }
+            if (info.publishedText) {
+                parts.push(info.publishedText);
+            }
+            page.statsText = parts.join("  ·  ");
+        });
     }
 
     function refreshState() {
@@ -302,6 +335,7 @@ Page {
             page.downloadPercent = existing.percent;
         }
         page.refreshState();
+        page.loadDescription();
         page.pb.attachSurface(videoSlot);
     }
 
@@ -581,6 +615,59 @@ Page {
                         label: "Share"
                         iconName: "share"
                         onClicked: page.openShare()
+                    }
+                }
+
+                LomiriShape {
+                    id: descriptionBox
+                    width: details.width - units.gu(4)
+                    height: descriptionColumn.height + units.gu(3)
+                    visible: page.descriptionText !== "" || page.statsText !== ""
+                    aspect: LomiriShape.Flat
+                    radius: "medium"
+                    backgroundColor: theme.palette.normal.base
+
+                    Column {
+                        id: descriptionColumn
+                        anchors {
+                            left: parent.left
+                            right: parent.right
+                            verticalCenter: parent.verticalCenter
+                            margins: units.gu(1.5)
+                        }
+                        spacing: units.gu(0.75)
+
+                        Label {
+                            width: parent.width
+                            visible: text !== ""
+                            text: page.statsText
+                            font.bold: true
+                            textSize: Label.Small
+                        }
+
+                        Label {
+                            id: descriptionLabel
+                            width: parent.width
+                            visible: text !== ""
+                            text: page.descriptionText
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                            maximumLineCount: page.descriptionExpanded ? 10000 : 3
+                            elide: Text.ElideRight
+                        }
+
+                        Label {
+                            visible: descriptionLabel.truncated || page.descriptionExpanded
+                            text: page.descriptionExpanded ? "Show less" : "Show more"
+                            textSize: Label.Small
+                            font.bold: true
+                            color: theme.palette.normal.backgroundSecondaryText
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: page.descriptionExpanded = !page.descriptionExpanded
                     }
                 }
 

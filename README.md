@@ -19,7 +19,7 @@
 ---
 
 - App ID: `yt.swinit-dev`
-- Version: `0.4.0`
+- Version: `0.5.0`
 - Framework: `ubuntu-touch-24.04-1.x`
 
 ## Features
@@ -38,6 +38,8 @@
 - Offline downloads as video or audio (M4A, extracted without re-encoding), listed in Me > Downloads and played as Local media
 - Miniplayer: leave the Player and the video keeps playing in a small window at the bottom right
 - Background audio: playback continues with the screen off or the app in the background (depends on the system media service)
+- Video description in the Player and in Shorts
+- Optional: disable Shorts, and lock the Settings with a password
 - Shorts tab with an endless vertical feed, personalized by your likes and dislikes, with Like, Dislike, Share and Subscribe controls
 - Local account: username, picture and interests, stored only on your device
 - Export, import and reset of your local data from Settings

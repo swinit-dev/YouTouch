@@ -1,3 +1,10 @@
+0.5.0 (2026-12-18)
+New features
+- Video description in the Player, in a rounded block under Like, Dislike and the other buttons, with views and date. Tap it to expand or collapse
+- Video description in Shorts: an info button at the top right opens a popup with it
+- Disable Shorts in Settings: the Shorts tab is hidden and Shorts links open as normal videos
+- Settings password: optionally ask for a password before the Settings open (set, change or remove it in Settings > Security). Only a salted hash is stored. It locks the interface, not the files on your device
+
 0.4.0 (2026-12-10)
 New features
 - InnerPy: YouTube search, channels, Shorts and video lookup now use InnerPy, an independent library that the app downloads and updates (Settings, with Stable, Nightly and Dev branches). It replaces the engine that was built into the app

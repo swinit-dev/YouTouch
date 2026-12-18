@@ -191,13 +191,17 @@ def channel_more(channel_id, token, info):
 def video_details(video_id):
     details = client().video(video_id)
     video = details.video
-    return models.video_item(
+    item = models.video_item(
         video_id,
         title=video.title,
         channel=video.channel.name,
         channel_id=video.channel.id,
         avatar=_clean(video.channel.avatar),
     )
+    item["description"] = details.description
+    item["viewsText"] = details.views_text
+    item["publishedText"] = details.published_text
+    return item
 
 
 def resolve_channel(url):
