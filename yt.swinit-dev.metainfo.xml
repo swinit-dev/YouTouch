@@ -9,17 +9,61 @@
     <name>swinit</name>
   </developer>
   <description>
-    <p>A native YouTube client for Ubuntu Touch. Discover and watch content with a clean, native Lomiri interface.</p>
+    <p>A native YouTube client for Ubuntu Touch. Discover and watch content with a clean, native Lomiri interface. No Google account and no API key required.</p>
+    <ul>
+      <li>Search videos and channels, with a personalized For you feed</li>
+      <li>Shorts with Like, Dislike, Share, Subscribe and descriptions</li>
+      <li>Player with quality and speed options, repeat, background audio and a miniplayer</li>
+      <li>Subscriptions, history, local playlists and offline downloads</li>
+      <li>Updatable components: InnerPy, yt-dlp and QuickJS-NG</li>
+      <li>Opens YouTube links from other apps</li>
+    </ul>
   </description>
+  <keywords>
+    <keyword>YouTube</keyword>
+    <keyword>video</keyword>
+    <keyword>Shorts</keyword>
+    <keyword>player</keyword>
+    <keyword>music</keyword>
+  </keywords>
   <releases>
-    <release version="0.5.1" date="2026-12-20" />
-    <release version="0.5.0" date="2026-12-18" />
-    <release version="0.4.0" date="2026-12-07" />
+    <release version="0.5.2" date="2026-12-20">
+      <description>
+        <ul>
+          <li>Store page now managed through the AppStream metainfo file</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.5.1" date="2026-12-20">
+      <description>
+        <ul>
+          <li>Auto repeat now works with the screen off</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.5.0" date="2026-12-18">
+      <description>
+        <ul>
+          <li>Video descriptions in the Player and in Shorts</li>
+          <li>Option to disable Shorts</li>
+          <li>Optional password for the Settings</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.4.0" date="2026-12-07">
+      <description>
+        <ul>
+          <li>InnerPy as an updatable component, engine order, Shorts tab and links from other apps</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.3.2" date="2026-12-04" />
     <release version="0.3.1" date="2026-12-04" />
     <release version="0.3.0" date="2026-12-04" />
   </releases>
   <url type="homepage">https://github.com/swinit-dev/YouTouch</url>
+  <url type="bugtracker">https://github.com/swinit-dev/YouTouch/issues</url>
+  <url type="vcs-browser">https://github.com/swinit-dev/YouTouch</url>
   <launchable type="desktop-id">yt.swinit-dev.desktop</launchable>
   <provides>
     <id>yt.swinit-dev</id>
@@ -29,7 +73,7 @@
       <caption>For You category</caption>
       <image>https://raw.githubusercontent.com/swinit-dev/YouTouch/main/assets/screenshots/foryou.png</image>
     </screenshot>
-    <screenshot type="default">
+    <screenshot>
       <caption>Channel page</caption>
       <image>https://raw.githubusercontent.com/swinit-dev/YouTouch/main/assets/screenshots/channel.png</image>
     </screenshot>
