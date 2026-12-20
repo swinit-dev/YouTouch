@@ -19,7 +19,7 @@
 ---
 
 - App ID: `yt.swinit-dev`
-- Version: `0.5.0`
+- Version: `0.5.1`
 - Framework: `ubuntu-touch-24.04-1.x`
 
 ## Features
@@ -105,7 +105,6 @@ YouTouch has no YouTube accounts, no analytics and no telemetry. The local accou
 - YouTube changes its protections often. If a video stops playing, use Update all in Settings first.
 - Some Shorts cannot be played and are skipped, because only InnerPy resolves them.
 - Some videos may fail to resolve (restricted, region-locked, or affected by YouTube changes).
-- Background audio is not implemented yet.
 - ARMHF builds are provided without testing on a physical device.
 - Playback speed depends on media-hub support for `playbackRate` on your system image.
 - Available video qualities depend on what YouTube offers without a login; some videos only have one.
