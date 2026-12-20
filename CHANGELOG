@@ -1,3 +1,8 @@
+0.5.2 (2026-12-20)
+Improvements
+- The AppStream metainfo file is now installed at usr/share/metainfo, where the OpenStore reads it. The store page (description, keywords, screenshots, links and release notes) is now managed from this file
+- Richer store description, keywords, project links and release notes
+
 0.5.1 (2026-12-20)
 Bug fixes
 - Auto repeat now works with the screen off (background audio): with repeat on, the system media service loops the media by itself, because the app is suspended while the screen is off and cannot restart it
