@@ -23,6 +23,7 @@ Item {
     property int probeFailures: 0
     property bool fastSource: false
     property bool slowTried: false
+    readonly property bool repeating: controller.app.autoRepeat || controller.shortMode
     property int session: 0
     property var speeds: [0.5, 0.75, 1, 1.25, 1.5, 2]
     readonly property bool active: controller.video.videoId !== ""
@@ -37,6 +38,11 @@ Item {
 
     MediaPlayer {
         id: idle
+    }
+
+    Playlist {
+        id: loopList
+        playbackMode: Playlist.CurrentItemInLoop
     }
 
     Component {
@@ -268,7 +274,7 @@ Item {
     function begin(current) {
         if (controller.localMedia) {
             controller.loading = false;
-            controller.engine.source = "file://" + controller.video.localFile;
+            controller.setMedia("file://" + controller.video.localFile);
             controller.engine.play();
             return;
         }
@@ -343,7 +349,7 @@ Item {
             }
         }
         controller.qualityIndex = index;
-        controller.engine.source = index === 0 ? controller.defaultUrl : controller.formats[index - 1].url;
+        controller.setMedia(index === 0 ? controller.defaultUrl : controller.formats[index - 1].url);
         controller.applySpeed();
         controller.engine.play();
     }
@@ -352,7 +358,7 @@ Item {
         controller.qualityIndex = index;
         controller.resumeAt = controller.engine.position;
         controller.resumeAttempts = 0;
-        controller.engine.source = index === 0 ? controller.defaultUrl : controller.formats[index - 1].url;
+        controller.setMedia(index === 0 ? controller.defaultUrl : controller.formats[index - 1].url);
         controller.engine.play();
     }
 
@@ -476,13 +482,30 @@ Item {
         controller.py.call("backend.progress_save", [controller.video.videoId, position, duration, controller.meta()], function(reply) {});
     }
 
+    // With repeat on, the media goes through a one-item playlist in loop mode,
+    // so media-hub repeats it by itself. The app is suspended with the screen
+    // off, and only media-hub is awake to start the next round.
+    function setMedia(url) {
+        if (controller.repeating) {
+            loopList.clear();
+            loopList.addItem(url);
+            controller.engine.playlist = loopList;
+        } else {
+            controller.engine.source = url;
+        }
+    }
+
     function finished() {
         controller.lastSavedPosition = -1;
         if (!controller.shortMode) {
             controller.py.call("backend.progress_clear", [controller.video.videoId], function(reply) {});
         }
-        if (controller.app.autoRepeat || controller.shortMode) {
+        if (controller.repeating) {
+            // Fallback when the end was reached anyway: reload the stream and play again.
+            var url = controller.engine.source;
             controller.engine.stop();
+            controller.engine.source = "";
+            controller.engine.source = url;
             controller.engine.play();
         } else if (controller.pageCount === 0) {
             Qt.callLater(controller.stopSession);
